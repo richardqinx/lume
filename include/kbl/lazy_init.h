@@ -1,0 +1,386 @@
+/*
+ * Lume Kernel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Richard Qin
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+// Explicit-lifetime static storage wrapper for kernel globals.
+//
+// Avoids .init_array global constructors and global destructor registration
+// while providing zero-overhead static storage for kernel singletons.
+
+#ifndef KBL_LAZY_INIT_H
+#define KBL_LAZY_INIT_H
+
+#include <ktl/atomic.h>
+#include <ktl/utility.h>
+#include <linux/types.h>
+#include <lume/assert.h>
+#include <lume/new.h>
+
+namespace kbl
+{
+
+enum class lazy_init_check
+{
+  NONE,
+  BASIC,
+  ATOMIC,
+};
+
+enum class lazy_init_destructor
+{
+  DISABLED,
+  ENABLED,
+};
+
+class lazy_init_access
+{
+public:
+  // Types with non-public constructors must friend lazy_init_access.
+  template <typename T, typename... Args>
+  static void
+  initialize (T *storage, Args &&...args)
+  {
+    ::new (static_cast<void *> (storage))
+        T (ktl::forward<Args> (args)...);
+  }
+};
+
+template <typename T, lazy_init_check Check = lazy_init_check::ATOMIC,
+          lazy_init_destructor Destructor = lazy_init_destructor::DISABLED>
+class lazy_init;
+
+template <typename T>
+class lazy_init<T, lazy_init_check::NONE, lazy_init_destructor::DISABLED>
+{
+public:
+  constexpr lazy_init () noexcept = default;
+  ~lazy_init () = default;
+
+  lazy_init (const lazy_init &) = delete;
+  lazy_init &operator= (const lazy_init &) = delete;
+  lazy_init (lazy_init &&) = delete;
+  lazy_init &operator= (lazy_init &&) = delete;
+
+  template <typename... Args>
+  T &
+  initialize (Args &&...args)
+  {
+    lazy_init_access::initialize (&m_storage.value,
+                                  ktl::forward<Args> (args)...);
+    return m_storage.value;
+  }
+
+  [[nodiscard]] T &
+  get () noexcept
+  {
+    return m_storage.value;
+  }
+
+  [[nodiscard]] const T &
+  get () const noexcept
+  {
+    return m_storage.value;
+  }
+
+  [[nodiscard]] constexpr T *
+  get_address_unchecked () noexcept
+  {
+    return &m_storage.value;
+  }
+
+  [[nodiscard]] constexpr const T *
+  get_address_unchecked () const noexcept
+  {
+    return &m_storage.value;
+  }
+
+  [[nodiscard]] T *
+  operator-> () noexcept
+  {
+    return &m_storage.value;
+  }
+
+  [[nodiscard]] const T *
+  operator-> () const noexcept
+  {
+    return &m_storage.value;
+  }
+
+  [[nodiscard]] T &
+  operator* () noexcept
+  {
+    return m_storage.value;
+  }
+
+  [[nodiscard]] const T &
+  operator* () const noexcept
+  {
+    return m_storage.value;
+  }
+
+private:
+  union storage
+  {
+    constexpr storage () noexcept : dummy () {}
+    ~storage () {}
+
+    struct empty
+    {
+    } dummy;
+    T value;
+  };
+
+  storage m_storage;
+};
+
+template <typename T>
+class lazy_init<T, lazy_init_check::BASIC, lazy_init_destructor::DISABLED>
+{
+public:
+  constexpr lazy_init () noexcept = default;
+  ~lazy_init () = default;
+
+  lazy_init (const lazy_init &) = delete;
+  lazy_init &operator= (const lazy_init &) = delete;
+  lazy_init (lazy_init &&) = delete;
+  lazy_init &operator= (lazy_init &&) = delete;
+
+  template <typename... Args>
+  T &
+  initialize (Args &&...args)
+  {
+    LX_ASSERT_MSG (!m_initialized,
+                   "lazy_init: duplicate initialization");
+    lazy_init_access::initialize (&m_storage.value,
+                                  ktl::forward<Args> (args)...);
+    m_initialized = true;
+    return m_storage.value;
+  }
+
+  [[nodiscard]] bool
+  is_initialized () const noexcept
+  {
+    return m_initialized;
+  }
+
+  [[nodiscard]] T &
+  get () noexcept
+  {
+    assert_initialized ();
+    return m_storage.value;
+  }
+
+  [[nodiscard]] const T &
+  get () const noexcept
+  {
+    assert_initialized ();
+    return m_storage.value;
+  }
+
+  [[nodiscard]] constexpr T *
+  get_address_unchecked () noexcept
+  {
+    return &m_storage.value;
+  }
+
+  [[nodiscard]] constexpr const T *
+  get_address_unchecked () const noexcept
+  {
+    return &m_storage.value;
+  }
+
+  [[nodiscard]] T *
+  operator-> () noexcept
+  {
+    return &get ();
+  }
+
+  [[nodiscard]] const T *
+  operator-> () const noexcept
+  {
+    return &get ();
+  }
+
+  [[nodiscard]] T &
+  operator* () noexcept
+  {
+    return get ();
+  }
+
+  [[nodiscard]] const T &
+  operator* () const noexcept
+  {
+    return get ();
+  }
+
+private:
+  void
+  assert_initialized () const noexcept
+  {
+    LX_ASSERT_MSG (m_initialized,
+                   "lazy_init: accessed before initialization");
+  }
+
+  union storage
+  {
+    constexpr storage () noexcept : dummy () {}
+    ~storage () {}
+
+    struct empty
+    {
+    } dummy;
+    T value;
+  };
+
+  storage m_storage;
+  bool m_initialized = false;
+};
+
+template <typename T>
+class lazy_init<T, lazy_init_check::ATOMIC, lazy_init_destructor::DISABLED>
+{
+public:
+  constexpr lazy_init () noexcept = default;
+  ~lazy_init () = default;
+
+  lazy_init (const lazy_init &) = delete;
+  lazy_init &operator= (const lazy_init &) = delete;
+  lazy_init (lazy_init &&) = delete;
+  lazy_init &operator= (lazy_init &&) = delete;
+
+  template <typename... Args>
+  T &
+  initialize (Args &&...args)
+  {
+    u32 expected = state_uninitialized;
+    const bool won = m_state.compare_exchange_strong (
+        expected, state_initializing, ktl::memory_order_relaxed);
+    LX_ASSERT_MSG (won, "lazy_init: duplicate initialization");
+
+    lazy_init_access::initialize (&m_storage.value,
+                                  ktl::forward<Args> (args)...);
+    m_state.store (state_initialized, ktl::memory_order_release);
+    return m_storage.value;
+  }
+
+  [[nodiscard]] bool
+  is_initialized () const noexcept
+  {
+    return m_state.load (ktl::memory_order_acquire) == state_initialized;
+  }
+
+  [[nodiscard]] T &
+  get () noexcept
+  {
+    assert_initialized ();
+    return m_storage.value;
+  }
+
+  [[nodiscard]] const T &
+  get () const noexcept
+  {
+    assert_initialized ();
+    return m_storage.value;
+  }
+
+  [[nodiscard]] T *
+  operator-> () noexcept
+  {
+    return &get ();
+  }
+
+  [[nodiscard]] const T *
+  operator-> () const noexcept
+  {
+    return &get ();
+  }
+
+  [[nodiscard]] T &
+  operator* () noexcept
+  {
+    return get ();
+  }
+
+  [[nodiscard]] const T &
+  operator* () const noexcept
+  {
+    return get ();
+  }
+
+  [[nodiscard]] constexpr T *
+  get_address_unchecked () noexcept
+  {
+    return &m_storage.value;
+  }
+
+  [[nodiscard]] constexpr const T *
+  get_address_unchecked () const noexcept
+  {
+    return &m_storage.value;
+  }
+
+private:
+  static constexpr u32 state_uninitialized = 0;
+  static constexpr u32 state_initializing = 1;
+  static constexpr u32 state_initialized = 2;
+
+  void
+  assert_initialized () const noexcept
+  {
+    LX_ASSERT_MSG (m_state.load (ktl::memory_order_acquire)
+                       == state_initialized,
+                   "lazy_init: accessed before initialization");
+  }
+
+  union storage
+  {
+    constexpr storage () noexcept : dummy () {}
+    ~storage () {}
+
+    struct empty
+    {
+    } dummy;
+    T value;
+  };
+
+  storage m_storage;
+  ktl::atomic<u32> m_state{state_uninitialized};
+};
+
+template <typename T, lazy_init_check Check>
+  requires (Check != lazy_init_check::NONE)
+class lazy_init<T, Check, lazy_init_destructor::ENABLED>
+    : public lazy_init<T, Check, lazy_init_destructor::DISABLED>
+{
+  using base = lazy_init<T, Check, lazy_init_destructor::DISABLED>;
+
+public:
+  using base::base;
+
+  ~lazy_init ()
+  {
+    if (this->is_initialized ())
+      {
+        this->get ().~T ();
+      }
+  }
+};
+
+} // namespace kbl
+
+#endif // KBL_LAZY_INIT_H

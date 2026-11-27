@@ -1,0 +1,39 @@
+---
+# GNU Coding Standards formatting for Lume C++23 source files.
+# Traditional C files are excluded via .clang-format-ignore and checked by
+# scripts/checkpatch.pl.
+
+BasedOnStyle: GNU
+Standard: c++23
+
+# GNU Coding Standards, section 5.1: source lines should be 79 columns or less.
+ColumnLimit: 79
+
+# GNU's examples use two-space statement indentation and no indentation tabs.
+IndentWidth: 2
+UseTab: Never
+
+# Keep the GNU spelling "char *pointer" and do not infer alignment from input.
+DerivePointerAlignment: false
+PointerAlignment: Right
+
+# GNU function definitions and declarations use a space before the argument
+# list, for example: concat (char *s1, char *s2).
+SpaceBeforeParens: Always
+
+# GNU's brace placement includes function, struct, enum, and control bodies.
+BreakBeforeBraces: GNU
+
+# Require braces around all control-flow statements (if/else/for/while/do).
+InsertBraces: true
+
+# GNU's examples split before binary operators when an expression continues.
+BreakBeforeBinaryOperators: All
+
+# Do not reorder includes: GNU Coding Standards does not prescribe an include
+# sorting order, and reordering can change conditional-inclusion structure.
+SortIncludes: Never
+
+# Preserve GNU's form-feed page separators and do not rewrite prose comments.
+KeepFormFeed: true
+ReflowComments: Never

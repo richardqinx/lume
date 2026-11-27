@@ -1,0 +1,49 @@
+Contributing to Lume
+====================
+
+License
+-------
+
+Lume is licensed under the GNU General Public License, version 3 or later
+(SPDX-License-Identifier: GPL-3.0-or-later).  See COPYING3 for the full
+license text.
+
+Every new Lume source file must include the standard GNU GPLv3-or-later
+header with an SPDX-License-Identifier line and copyright notice.
+Third-party code under GPLv3-compatible permissive licenses (such as MIT)
+must retain its original copyright and license headers unchanged.
+
+Coding Style
+------------
+
+- C++23 code (.cc, include/ktl/, include/kbl/, include/lume/):
+  Follow the GNU Coding Standards as configured in .clang-format and
+  .clang-tidy:
+    * 2-space indentation, no tabs, 79-column line limit.
+    * Mandatory braces around all control-flow statements (if/for/while/do).
+    * lower_case identifiers; UPPER_CASE for macros and enum constants
+      (standard library names in ktl:: follow C++23 spelling).
+    * Core kernel code lives in the global namespace; file-private helpers
+      use an anonymous namespace; standalone utility libraries use dedicated
+      namespaces (e.g., ktl, kbl).
+
+- Traditional C code (.c, include/libc/):
+  Follow Linux kernel C style (checked by scripts/checkpatch.pl and excluded
+  from clang-format via .clang-format-ignore).
+
+Kernel C++ Constraints
+----------------------
+
+- All kernel C++ is freestanding (-ffreestanding -nostdinc -nostdinc++
+  -fno-exceptions -fno-rtti -fno-use-cxa-atexit -fno-threadsafe-statics).
+- Global static constructors (.init_array) are forbidden.
+- Implicit global heap allocation (vanilla `operator new`) is forbidden.
+
+Commit Messages
+---------------
+
+- Use a concise imperative subject line (<= 72 characters, no trailing
+  period), prefixed with the affected subsystem, e.g.:
+    libc: add freestanding kernel string routines
+- Separate the subject from the body with a blank line and wrap body lines
+  at 72 characters.  Explain why the change is needed, not just what changed.

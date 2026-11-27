@@ -113,6 +113,8 @@ modules.order
 # We don't want to ignore the following even if they are dot-files
 #
 !.clang-format
+!.clang-format-ignore
+!.clang-tidy
 !.clippy.toml
 !.cocciconfig
 !.editorconfig

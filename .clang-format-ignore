@@ -1,0 +1,16 @@
+# Traditional C files follow Linux kernel style (checked by scripts/checkpatch.pl).
+*.c
+include/libc/
+
+# Linux Kbuild / UAPI / generated headers and build scripts.
+include/linux/
+include/uapi/
+include/asm-generic/
+include/generated/
+include/config/
+arch/*/include/uapi/
+arch/*/include/generated/
+scripts/
+
+# Legacy reference tree (never touch).
+lume-legacy/

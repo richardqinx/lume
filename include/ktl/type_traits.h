@@ -1109,16 +1109,28 @@ namespace detail
 template <typename T>
 concept has_destructor_call = requires (T &x) { x.~T (); };
 
+template <typename T, bool IsRef = is_reference_v<T>,
+          bool IsNonObj
+          = is_void_v<T> || is_function_v<T> || is_unbounded_array_v<T>>
+struct is_destructible_helper
+    : bool_constant<has_destructor_call<remove_all_extents_t<T>>>
+{
+};
+
+template <typename T, bool IsNonObj>
+struct is_destructible_helper<T, true, IsNonObj> : true_type
+{
+};
+
 template <typename T>
-inline constexpr bool is_destructible_impl
-    = is_reference_v<T>
-      || (!is_void_v<T> && !is_function_v<T> && !is_unbounded_array_v<T>
-          && has_destructor_call<remove_all_extents_t<T>>);
+struct is_destructible_helper<T, false, true> : false_type
+{
+};
 
 } // namespace detail
 
 template <typename T>
-struct is_destructible : bool_constant<detail::is_destructible_impl<T>>
+struct is_destructible : detail::is_destructible_helper<T>
 {
 };
 
@@ -1134,7 +1146,8 @@ struct is_trivially_destructible
 #else
 template <typename T>
 struct is_trivially_destructible
-    : bool_constant<is_destructible_v<T> && __has_trivial_destructor (T)>
+    : bool_constant<is_reference_v<T>
+                    || (is_destructible_v<T> && __has_trivial_destructor (T))>
 {
 };
 #endif

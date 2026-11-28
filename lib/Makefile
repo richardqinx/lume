@@ -3,4 +3,5 @@
 # Makefile for Lume core kernel library routines.
 #
 
+obj-y += devicetree/
 obj-y += libc/

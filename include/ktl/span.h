@@ -26,6 +26,7 @@
 #include <ktl/byte.h>
 #include <ktl/detail/verbose_abort.h>
 #include <ktl/iterator.h>
+#include <ktl/detail/ranges_core.h>
 #include <ktl/type_traits.h>
 #include <linux/types.h>
 
@@ -169,7 +170,7 @@ public:
                    ktl::data (r);
                    ktl::size (r);
                  }
-              && (is_lvalue_reference_v<Range &&> || is_const_v<T>)
+              && (ranges::borrowed_range<Range> || is_const_v<T>)
               && detail::is_span_convertible_v<
                   remove_pointer_t<decltype (ktl::data (declval<Range &> ()))>,
                   T>)
@@ -339,6 +340,9 @@ public:
 private:
   detail::span_storage<T, Extent> m_storage;
 };
+
+template <typename T, size_t Extent>
+inline constexpr bool ranges::enable_borrowed_range<span<T, Extent>> = true;
 
 template <typename T, size_t N>
 span (T (&)[N]) -> span<T, N>;

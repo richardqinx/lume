@@ -743,6 +743,14 @@ template <typename T>
 inline constexpr bool is_standard_layout_v = is_standard_layout<T>::value;
 
 template <typename T>
+struct is_pod : bool_constant<__is_pod (T)>
+{
+};
+
+template <typename T>
+inline constexpr bool is_pod_v = is_pod<T>::value;
+
+template <typename T>
 struct is_trivially_copyable : bool_constant<__is_trivially_copyable (T)>
 {
 };
@@ -1303,6 +1311,36 @@ struct is_invocable_r<R, F, Args...>
 
 template <typename R, typename F, typename... Args>
 inline constexpr bool is_invocable_r_v = is_invocable_r<R, F, Args...>::value;
+
+[[nodiscard]] constexpr bool
+is_constant_evaluated () noexcept
+{
+  return __builtin_is_constant_evaluated ();
+}
+
+namespace detail
+{
+
+template <typename T, bool = is_enum_v<T>>
+struct is_scoped_enum_impl : false_type
+{
+};
+
+template <typename T>
+struct is_scoped_enum_impl<T, true>
+    : bool_constant<!is_convertible_v<T, underlying_type_t<T>>>
+{
+};
+
+} // namespace detail
+
+template <typename T>
+struct is_scoped_enum : detail::is_scoped_enum_impl<T>
+{
+};
+
+template <typename T>
+inline constexpr bool is_scoped_enum_v = is_scoped_enum<T>::value;
 
 } // namespace ktl
 

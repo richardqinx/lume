@@ -22,6 +22,7 @@
 // TODO: Integrate console output, SMP halt, and stack backtrace once printk
 // and architecture halt hooks are implemented.
 
+#include <ktl/detail/verbose_abort.h>
 #include <lume/assert.h>
 
 extern "C" void
@@ -30,6 +31,18 @@ lume_panic (const char *fmt, ...)
   (void)fmt;
   __builtin_trap ();
 }
+
+namespace ktl::detail
+{
+
+[[noreturn]] void
+__ktl_verbose_abort (const char *format, ...) noexcept
+{
+  (void) format;
+  lume_panic ("KTL fatal error");
+}
+
+} // namespace ktl::detail
 
 extern "C" void
 lume_assert_fail (const char *file, int line, const char *expr)

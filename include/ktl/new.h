@@ -27,7 +27,9 @@
 namespace ktl
 {
 
-using std::align_val_t;
+enum class align_val_t : size_t
+{
+};
 
 struct destroying_delete_t
 {

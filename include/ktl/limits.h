@@ -178,6 +178,14 @@ struct numeric_limits<bool>
   static constexpr bool denorm_min () noexcept { return false; }
 };
 
+#if defined(__FLT_IS_IEC_60559__)
+#define KTL_FLOAT_IS_IEC559 (__FLT_IS_IEC_60559__ != 0)
+#elif defined(__STDC_IEC_559__)
+#define KTL_FLOAT_IS_IEC559 (__STDC_IEC_559__ != 0)
+#else
+#define KTL_FLOAT_IS_IEC559 false
+#endif
+
 #define KTL_FLOAT_LIMITS_CONST(Prefix, Name) Prefix##Name##__
 
 #define KTL_DEFINE_FLOAT_NUMERIC_LIMITS(Type, Prefix, BuiltinSuffix) \
@@ -200,11 +208,12 @@ struct numeric_limits<bool>
     static constexpr int max_exponent10 = KTL_FLOAT_LIMITS_CONST(Prefix, MAX_10_EXP); \
     static constexpr bool has_infinity = KTL_FLOAT_LIMITS_CONST(Prefix, HAS_INFINITY); \
     static constexpr bool has_quiet_NaN = KTL_FLOAT_LIMITS_CONST(Prefix, HAS_QUIET_NAN); \
-    static constexpr bool has_signaling_NaN = KTL_FLOAT_LIMITS_CONST(Prefix, HAS_QUIET_NAN); \
+    static constexpr bool has_signaling_NaN \
+        = KTL_FLOAT_IS_IEC559 && KTL_FLOAT_LIMITS_CONST(Prefix, HAS_QUIET_NAN); \
     static constexpr float_denorm_style has_denorm \
         = KTL_FLOAT_LIMITS_CONST(Prefix, HAS_DENORM) ? denorm_present : denorm_absent; \
     static constexpr bool has_denorm_loss = false; \
-    static constexpr bool is_iec559 = KTL_FLOAT_LIMITS_CONST(Prefix, IS_IEC_60559); \
+    static constexpr bool is_iec559 = KTL_FLOAT_IS_IEC559; \
     static constexpr bool traps = false; \
     static constexpr bool tinyness_before = false; \
     static constexpr float_round_style round_style = round_to_nearest; \
@@ -228,6 +237,7 @@ KTL_DEFINE_FLOAT_NUMERIC_LIMITS (long double, __LDBL_, l)
 
 #undef KTL_DEFINE_FLOAT_NUMERIC_LIMITS
 #undef KTL_FLOAT_LIMITS_CONST
+#undef KTL_FLOAT_IS_IEC559
 
 } // namespace ktl
 

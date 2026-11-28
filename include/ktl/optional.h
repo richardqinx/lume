@@ -22,6 +22,8 @@
 #ifndef KTL_OPTIONAL_H
 #define KTL_OPTIONAL_H
 
+#include <ktl/detail/verbose_abort.h>
+#include <ktl/functional.h>
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
 #include <lume/new.h>
@@ -219,18 +221,40 @@ public:
   [[nodiscard]] constexpr T &
   value () & noexcept
   {
+    if (!m_has_value)
+      {
+        detail::__ktl_verbose_abort ("ktl::optional::value: disengaged");
+      }
     return m_value;
   }
 
   [[nodiscard]] constexpr const T &
   value () const & noexcept
   {
+    if (!m_has_value)
+      {
+        detail::__ktl_verbose_abort ("ktl::optional::value: disengaged");
+      }
     return m_value;
   }
 
   [[nodiscard]] constexpr T &&
   value () && noexcept
   {
+    if (!m_has_value)
+      {
+        detail::__ktl_verbose_abort ("ktl::optional::value: disengaged");
+      }
+    return move (m_value);
+  }
+
+  [[nodiscard]] constexpr const T &&
+  value () const && noexcept
+  {
+    if (!m_has_value)
+      {
+        detail::__ktl_verbose_abort ("ktl::optional::value: disengaged");
+      }
     return move (m_value);
   }
 
@@ -248,6 +272,12 @@ public:
 
   [[nodiscard]] constexpr T &&
   operator* () && noexcept
+  {
+    return move (m_value);
+  }
+
+  [[nodiscard]] constexpr const T &&
+  operator* () const && noexcept
   {
     return move (m_value);
   }
@@ -293,6 +323,165 @@ public:
     reset ();
     construct (forward<Args> (args)...);
     return m_value;
+  }
+
+  constexpr void
+  swap (optional &other) noexcept (
+      is_nothrow_move_constructible_v<T> && noexcept (ktl::swap (declval<T &> (), declval<T &> ())))
+  {
+    if (m_has_value && other.m_has_value)
+      {
+        ktl::swap (m_value, other.m_value);
+      }
+    else if (m_has_value)
+      {
+        other.construct (ktl::move (m_value));
+        reset ();
+      }
+    else if (other.m_has_value)
+      {
+        construct (ktl::move (other.m_value));
+        other.reset ();
+      }
+  }
+
+  template <typename F>
+  [[nodiscard]] constexpr auto
+  and_then (F &&f) &
+  {
+    using Result = remove_cvref_t<invoke_result_t<F, T &>>;
+    if (m_has_value)
+      {
+        return ktl::invoke (forward<F> (f), m_value);
+      }
+    return Result{};
+  }
+
+  template <typename F>
+  [[nodiscard]] constexpr auto
+  and_then (F &&f) const &
+  {
+    using Result = remove_cvref_t<invoke_result_t<F, const T &>>;
+    if (m_has_value)
+      {
+        return ktl::invoke (forward<F> (f), m_value);
+      }
+    return Result{};
+  }
+
+  template <typename F>
+  [[nodiscard]] constexpr auto
+  and_then (F &&f) &&
+  {
+    using Result = remove_cvref_t<invoke_result_t<F, T &&>>;
+    if (m_has_value)
+      {
+        return ktl::invoke (forward<F> (f), ktl::move (m_value));
+      }
+    return Result{};
+  }
+
+  template <typename F>
+  [[nodiscard]] constexpr auto
+  and_then (F &&f) const &&
+  {
+    using Result = remove_cvref_t<invoke_result_t<F, const T &&>>;
+    if (m_has_value)
+      {
+        return ktl::invoke (forward<F> (f), move (m_value));
+      }
+    return Result{};
+  }
+
+  template <typename F>
+    requires (!is_void_v<remove_cvref_t<invoke_result_t<F, T &>>>
+              && !is_reference_v<invoke_result_t<F, T &>>)
+  [[nodiscard]] constexpr auto
+  transform (F &&f) &
+  {
+    using U = remove_cvref_t<invoke_result_t<F, T &>>;
+    if (m_has_value)
+      {
+        return optional<U> (in_place, ktl::invoke (forward<F> (f), m_value));
+      }
+    return optional<U>{};
+  }
+
+  template <typename F>
+    requires (!is_void_v<remove_cvref_t<invoke_result_t<F, const T &>>>
+              && !is_reference_v<invoke_result_t<F, const T &>>)
+  [[nodiscard]] constexpr auto
+  transform (F &&f) const &
+  {
+    using U = remove_cvref_t<invoke_result_t<F, const T &>>;
+    if (m_has_value)
+      {
+        return optional<U> (in_place, ktl::invoke (forward<F> (f), m_value));
+      }
+    return optional<U>{};
+  }
+
+  template <typename F>
+    requires (!is_void_v<remove_cvref_t<invoke_result_t<F, T &&>>>
+              && !is_reference_v<invoke_result_t<F, T &&>>)
+  [[nodiscard]] constexpr auto
+  transform (F &&f) &&
+  {
+    using U = remove_cvref_t<invoke_result_t<F, T &&>>;
+    if (m_has_value)
+      {
+        return optional<U> (
+            in_place, ktl::invoke (forward<F> (f), ktl::move (m_value)));
+      }
+    return optional<U>{};
+  }
+
+  template <typename F>
+    requires (!is_void_v<remove_cvref_t<invoke_result_t<F, const T &&>>>
+              && !is_reference_v<invoke_result_t<F, const T &&>>)
+  [[nodiscard]] constexpr auto
+  transform (F &&f) const &&
+  {
+    using U = remove_cvref_t<invoke_result_t<F, const T &&>>;
+    if (m_has_value)
+      {
+        return optional<U> (
+            in_place, ktl::invoke (forward<F> (f), move (m_value)));
+      }
+    return optional<U>{};
+  }
+
+  template <typename F>
+  [[nodiscard]] constexpr optional
+  or_else (F &&f) const &
+  {
+    if (m_has_value)
+      {
+        return *this;
+      }
+    return ktl::invoke (forward<F> (f));
+  }
+
+  template <typename F>
+  [[nodiscard]] constexpr optional
+  or_else (F &&f) &&
+  {
+    if (m_has_value)
+      {
+        return ktl::move (*this);
+      }
+    return ktl::invoke (forward<F> (f));
+  }
+
+  template <typename F>
+  [[nodiscard]] constexpr optional
+  or_else (F &&f) const &&
+  {
+    if (m_has_value)
+      {
+        return move (*this);
+      }
+    return ktl::invoke (forward<F> (f));
   }
 
   constexpr void
@@ -366,6 +555,91 @@ template <typename T, typename U>
 operator== (const U &value, const optional<T> &opt)
 {
   return opt.has_value () && value == *opt;
+}
+
+template <typename T>
+[[nodiscard]] constexpr optional<decay_t<T>>
+make_optional (T &&value)
+{
+  return optional<decay_t<T>> (forward<T> (value));
+}
+
+template <typename T, typename... Args>
+[[nodiscard]] constexpr optional<T>
+make_optional (Args &&...args)
+{
+  return optional<T> (in_place, forward<Args> (args)...);
+}
+
+template <typename T>
+[[nodiscard]] constexpr bool
+operator!= (const optional<T> &lhs, const optional<T> &rhs)
+{
+  return !(lhs == rhs);
+}
+
+template <typename T>
+[[nodiscard]] constexpr bool
+operator< (const optional<T> &lhs, const optional<T> &rhs)
+{
+  if (!rhs.has_value ())
+    {
+      return false;
+    }
+  if (!lhs.has_value ())
+    {
+      return true;
+    }
+  return *lhs < *rhs;
+}
+
+template <typename T>
+[[nodiscard]] constexpr bool
+operator<= (const optional<T> &lhs, const optional<T> &rhs)
+{
+  return !(rhs < lhs);
+}
+
+template <typename T>
+[[nodiscard]] constexpr bool
+operator> (const optional<T> &lhs, const optional<T> &rhs)
+{
+  return rhs < lhs;
+}
+
+template <typename T>
+[[nodiscard]] constexpr bool
+operator>= (const optional<T> &lhs, const optional<T> &rhs)
+{
+  return !(lhs < rhs);
+}
+
+template <typename T>
+[[nodiscard]] constexpr bool
+operator!= (const optional<T> &opt, nullopt_t) noexcept
+{
+  return opt.has_value ();
+}
+
+template <typename T>
+[[nodiscard]] constexpr bool
+operator!= (nullopt_t, const optional<T> &opt) noexcept
+{
+  return opt.has_value ();
+}
+
+template <typename T, typename U>
+[[nodiscard]] constexpr bool
+operator!= (const optional<T> &opt, const U &value)
+{
+  return !(opt == value);
+}
+
+template <typename T, typename U>
+[[nodiscard]] constexpr bool
+operator!= (const U &value, const optional<T> &opt)
+{
+  return !(value == opt);
 }
 
 } // namespace ktl

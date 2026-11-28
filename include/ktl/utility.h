@@ -228,6 +228,91 @@ struct ignore_t
 
 inline constexpr detail::ignore_t ignore{};
 
+template <typename T>
+struct tuple_size;
+
+template <typename T>
+struct tuple_size<const T> : tuple_size<T>
+{
+};
+
+template <typename T>
+struct tuple_size<volatile T> : tuple_size<T>
+{
+};
+
+template <typename T>
+struct tuple_size<const volatile T> : tuple_size<T>
+{
+};
+
+template <typename T>
+inline constexpr size_t tuple_size_v = tuple_size<T>::value;
+
+template <size_t I, typename T>
+struct tuple_element;
+
+template <size_t I, typename T>
+struct tuple_element<I, const T>
+{
+  using type = const typename tuple_element<I, T>::type;
+};
+
+template <size_t I, typename T>
+struct tuple_element<I, volatile T>
+{
+  using type = volatile typename tuple_element<I, T>::type;
+};
+
+template <size_t I, typename T>
+struct tuple_element<I, const volatile T>
+{
+  using type = const volatile typename tuple_element<I, T>::type;
+};
+
+template <size_t I, typename T>
+using tuple_element_t = typename tuple_element<I, T>::type;
+
+template <typename T1, typename T2>
+struct tuple_size<pair<T1, T2>> : integral_constant<size_t, 2>
+{
+};
+
+template <typename T1, typename T2>
+struct tuple_element<0, pair<T1, T2>>
+{
+  using type = T1;
+};
+
+template <typename T1, typename T2>
+struct tuple_element<1, pair<T1, T2>>
+{
+  using type = T2;
+};
+
 } // namespace ktl
+
+namespace std
+{
+
+template <typename T>
+struct tuple_size;
+
+template <size_t I, typename T>
+struct tuple_element;
+
+template <typename T1, typename T2>
+struct tuple_size<ktl::pair<T1, T2>>
+    : ktl::integral_constant<size_t, 2>
+{
+};
+
+template <size_t I, typename T1, typename T2>
+struct tuple_element<I, ktl::pair<T1, T2>>
+    : ktl::tuple_element<I, ktl::pair<T1, T2>>
+{
+};
+
+} // namespace std
 
 #endif // KTL_UTILITY_H

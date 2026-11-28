@@ -23,6 +23,9 @@
 #define KTL_SPAN_H
 
 #include <ktl/array.h>
+#include <ktl/byte.h>
+#include <ktl/detail/verbose_abort.h>
+#include <ktl/iterator.h>
 #include <ktl/type_traits.h>
 #include <linux/types.h>
 
@@ -30,6 +33,9 @@ namespace ktl
 {
 
 inline constexpr size_t dynamic_extent = static_cast<size_t> (-1);
+
+template <typename T, size_t Extent = dynamic_extent>
+class span;
 
 namespace detail
 {
@@ -40,56 +46,146 @@ inline constexpr bool is_span_convertible_v
       && (!is_const_v<From> || is_const_v<To>)
       && (!is_volatile_v<From> || is_volatile_v<To>);
 
-} // namespace detail
+template <typename T>
+inline constexpr bool is_ktl_span_v = false;
+
+template <typename T, size_t Extent>
+inline constexpr bool is_ktl_span_v<span<T, Extent>> = true;
 
 template <typename T>
+inline constexpr bool is_ktl_array_v = false;
+
+template <typename T, size_t N>
+inline constexpr bool is_ktl_array_v<array<T, N>> = true;
+
+template <typename T, size_t Extent>
+struct span_storage
+{
+  constexpr span_storage () noexcept = default;
+  constexpr span_storage (T *ptr, size_t) noexcept : m_data (ptr) {}
+
+  [[nodiscard]] constexpr T *
+  data () const noexcept
+  {
+    return m_data;
+  }
+
+  [[nodiscard]] constexpr size_t
+  size () const noexcept
+  {
+    return Extent;
+  }
+
+  T *m_data = nullptr;
+};
+
+template <typename T>
+struct span_storage<T, dynamic_extent>
+{
+  constexpr span_storage () noexcept = default;
+  constexpr span_storage (T *ptr, size_t count) noexcept
+      : m_data (ptr), m_size (count)
+  {
+  }
+
+  [[nodiscard]] constexpr T *
+  data () const noexcept
+  {
+    return m_data;
+  }
+
+  [[nodiscard]] constexpr size_t
+  size () const noexcept
+  {
+    return m_size;
+  }
+
+  T *m_data = nullptr;
+  size_t m_size = 0;
+};
+
+} // namespace detail
+
+template <typename T, size_t Extent>
 class span
 {
 public:
   using element_type = T;
   using value_type = remove_cv_t<T>;
   using size_type = size_t;
+  using difference_type = ptrdiff_t;
   using pointer = T *;
   using const_pointer = const T *;
   using reference = T &;
   using const_reference = const T &;
   using iterator = T *;
+  using const_iterator = const T *;
+  using reverse_iterator = detail::reverse_iterator<iterator>;
+  using const_reverse_iterator = detail::reverse_iterator<const_iterator>;
 
-  constexpr span () noexcept = default;
+  static constexpr size_type extent = Extent;
 
-  constexpr span (pointer ptr, size_type count) noexcept
-      : m_data (ptr), m_size (count)
+  constexpr span () noexcept
+    requires (Extent == dynamic_extent || Extent == 0)
+  = default;
+
+  constexpr explicit (Extent != dynamic_extent)
+      span (pointer ptr, size_type count) noexcept
+      : m_storage (ptr, count)
   {
   }
 
-  constexpr span (pointer first, pointer last) noexcept
-      : m_data (first), m_size (static_cast<size_type> (last - first))
+  constexpr explicit (Extent != dynamic_extent)
+      span (pointer first, pointer last) noexcept
+      : m_storage (first, static_cast<size_type> (last - first))
   {
   }
 
   template <size_t N>
-  constexpr span (element_type (&arr)[N]) noexcept : m_data (arr), m_size (N)
+    requires (Extent == dynamic_extent || Extent == N)
+  constexpr span (element_type (&arr)[N]) noexcept : m_storage (arr, N)
   {
   }
 
   template <typename U, size_t N>
-  requires (detail::is_span_convertible_v<U, T>)
-  constexpr span (array<U, N> &arr) noexcept
-      : m_data (arr.data ()), m_size (N)
+    requires ((Extent == dynamic_extent || Extent == N)
+              && detail::is_span_convertible_v<U, T>)
+  constexpr span (array<U, N> &arr) noexcept : m_storage (arr.data (), N)
   {
   }
 
   template <typename U, size_t N>
-  requires (detail::is_span_convertible_v<const U, T>)
-  constexpr span (const array<U, N> &arr) noexcept
-      : m_data (arr.data ()), m_size (N)
+    requires ((Extent == dynamic_extent || Extent == N)
+              && detail::is_span_convertible_v<const U, T>)
+  constexpr span (const array<U, N> &arr) noexcept : m_storage (arr.data (), N)
   {
   }
 
-  template <typename U>
-  requires (detail::is_span_convertible_v<U, T>)
-  constexpr span (const span<U> &other) noexcept
-      : m_data (other.data ()), m_size (other.size ())
+  template <typename Range>
+    requires (!detail::is_ktl_span_v<remove_cvref_t<Range>>
+              && !detail::is_ktl_array_v<remove_cvref_t<Range>>
+              && !is_array_v<remove_cvref_t<Range>>
+              && requires (Range &&r) {
+                   ktl::data (r);
+                   ktl::size (r);
+                 }
+              && (is_lvalue_reference_v<Range &&> || is_const_v<T>)
+              && detail::is_span_convertible_v<
+                  remove_pointer_t<decltype (ktl::data (declval<Range &> ()))>,
+                  T>)
+  constexpr explicit (Extent != dynamic_extent) span (Range &&range) noexcept
+      : m_storage (ktl::data (range), ktl::size (range))
+  {
+  }
+
+  template <typename U, size_t OtherExtent>
+    requires ((Extent == dynamic_extent || OtherExtent == dynamic_extent
+               || Extent == OtherExtent)
+              && detail::is_span_convertible_v<U, T>)
+  constexpr explicit (Extent != dynamic_extent
+                      && OtherExtent == dynamic_extent)
+      span (const span<U, OtherExtent> &other) noexcept
+      : m_storage (other.data (), other.size ())
   {
   }
 
@@ -99,107 +195,185 @@ public:
   [[nodiscard]] constexpr pointer
   data () const noexcept
   {
-    return m_data;
+    return m_storage.data ();
   }
 
   [[nodiscard]] constexpr size_type
   size () const noexcept
   {
-    return m_size;
+    return m_storage.size ();
   }
 
   [[nodiscard]] constexpr size_type
   size_bytes () const noexcept
   {
-    return m_size * sizeof (element_type);
+    return size () * sizeof (element_type);
   }
 
   [[nodiscard]] constexpr bool
   empty () const noexcept
   {
-    return m_size == 0;
+    return size () == 0;
   }
 
   [[nodiscard]] constexpr reference
   operator[] (size_type idx) const noexcept
   {
-    return m_data[idx];
+    return data ()[idx];
   }
 
   [[nodiscard]] constexpr reference
   front () const noexcept
   {
-    return m_data[0];
+    return data ()[0];
   }
 
   [[nodiscard]] constexpr reference
   back () const noexcept
   {
-    return m_data[m_size - 1];
+    return data ()[size () - 1];
   }
 
   [[nodiscard]] constexpr iterator
   begin () const noexcept
   {
-    return m_data;
+    return data ();
   }
 
   [[nodiscard]] constexpr iterator
   end () const noexcept
   {
-    return m_data + m_size;
+    return data () + size ();
   }
 
-  [[nodiscard]] constexpr span<element_type>
+  [[nodiscard]] constexpr const_iterator
+  cbegin () const noexcept
+  {
+    return data ();
+  }
+
+  [[nodiscard]] constexpr const_iterator
+  cend () const noexcept
+  {
+    return data () + size ();
+  }
+
+  [[nodiscard]] constexpr reverse_iterator
+  rbegin () const noexcept
+  {
+    return reverse_iterator (end ());
+  }
+
+  [[nodiscard]] constexpr reverse_iterator
+  rend () const noexcept
+  {
+    return reverse_iterator (begin ());
+  }
+
+  [[nodiscard]] constexpr const_reverse_iterator
+  crbegin () const noexcept
+  {
+    return const_reverse_iterator (cend ());
+  }
+
+  [[nodiscard]] constexpr const_reverse_iterator
+  crend () const noexcept
+  {
+    return const_reverse_iterator (cbegin ());
+  }
+
+  template <size_t Count>
+    requires (Extent == dynamic_extent || Count <= Extent)
+  [[nodiscard]] constexpr span<element_type, Count>
+  first () const noexcept
+  {
+    return span<element_type, Count> (data (), Count);
+  }
+
+  [[nodiscard]] constexpr span<element_type, dynamic_extent>
   first (size_type count) const noexcept
   {
-    return span<element_type> (m_data, count);
+    return span<element_type, dynamic_extent> (data (), count);
   }
 
-  [[nodiscard]] constexpr span<element_type>
+  template <size_t Count>
+    requires (Extent == dynamic_extent || Count <= Extent)
+  [[nodiscard]] constexpr span<element_type, Count>
+  last () const noexcept
+  {
+    return span<element_type, Count> (data () + (size () - Count), Count);
+  }
+
+  [[nodiscard]] constexpr span<element_type, dynamic_extent>
   last (size_type count) const noexcept
   {
-    return span<element_type> (m_data + (m_size - count), count);
+    return span<element_type, dynamic_extent> (data () + (size () - count),
+                                               count);
   }
 
-  [[nodiscard]] constexpr span<element_type>
+  template <size_t Offset, size_t Count = dynamic_extent>
+    requires ((Extent == dynamic_extent || Offset <= Extent)
+              && (Count == dynamic_extent || Extent == dynamic_extent
+                  || Count <= Extent - Offset))
+  [[nodiscard]] constexpr auto
+  subspan () const noexcept
+  {
+    constexpr size_t SubExtent
+        = Count != dynamic_extent
+              ? Count
+              : (Extent != dynamic_extent ? Extent - Offset : dynamic_extent);
+    const size_type len
+        = Count != dynamic_extent ? Count : size () - Offset;
+    return span<element_type, SubExtent> (data () + Offset, len);
+  }
+
+  [[nodiscard]] constexpr span<element_type, dynamic_extent>
   subspan (size_type offset, size_type count = dynamic_extent) const noexcept
   {
-    const size_type rem = m_size - offset;
+    const size_type rem = size () - offset;
     const size_type len = (count == dynamic_extent || count > rem) ? rem
                                                                    : count;
-    return span<element_type> (m_data + offset, len);
+    return span<element_type, dynamic_extent> (data () + offset, len);
   }
 
 private:
-  pointer m_data = nullptr;
-  size_type m_size = 0;
+  detail::span_storage<T, Extent> m_storage;
 };
 
 template <typename T, size_t N>
-span (T (&)[N]) -> span<T>;
+span (T (&)[N]) -> span<T, N>;
 
 template <typename T, size_t N>
-span (array<T, N> &) -> span<T>;
+span (array<T, N> &) -> span<T, N>;
 
 template <typename T, size_t N>
-span (const array<T, N> &) -> span<const T>;
+span (const array<T, N> &) -> span<const T, N>;
 
 template <typename T>
-[[nodiscard]] inline span<const unsigned char>
-as_bytes (span<T> s) noexcept
+span (T *, size_t) -> span<T>;
+
+template <typename T>
+span (T *, T *) -> span<T>;
+
+template <typename T, size_t N>
+[[nodiscard]] constexpr inline auto
+as_bytes (span<T, N> s) noexcept
 {
-  return span<const unsigned char> (
-      reinterpret_cast<const unsigned char *> (s.data ()), s.size_bytes ());
+  constexpr size_t ByteExtent
+      = (N == dynamic_extent) ? dynamic_extent : N * sizeof (T);
+  return span<const byte, ByteExtent> (
+      reinterpret_cast<const byte *> (s.data ()), s.size_bytes ());
 }
 
-template <typename T>
-requires (!is_const_v<T>)
-[[nodiscard]] inline span<unsigned char>
-as_writable_bytes (span<T> s) noexcept
+template <typename T, size_t N>
+  requires (!is_const_v<T>)
+[[nodiscard]] constexpr inline auto
+as_writable_bytes (span<T, N> s) noexcept
 {
-  return span<unsigned char> (reinterpret_cast<unsigned char *> (s.data ()),
-                              s.size_bytes ());
+  constexpr size_t ByteExtent
+      = (N == dynamic_extent) ? dynamic_extent : N * sizeof (T);
+  return span<byte, ByteExtent> (reinterpret_cast<byte *> (s.data ()),
+                                 s.size_bytes ());
 }
 
 } // namespace ktl

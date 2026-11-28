@@ -23,6 +23,7 @@
 #define KTL_ITERATOR_H
 
 #include <ktl/array.h>
+#include <ktl/detail/reverse_iterator.h>
 #include <ktl/initializer_list.h>
 #include <ktl/type_traits.h>
 #include <linux/types.h>
@@ -30,68 +31,7 @@
 namespace ktl
 {
 
-namespace detail
-{
-
-template <typename Iterator>
-class reverse_iterator
-{
-public:
-  using iterator_type = Iterator;
-  using reference = decltype (*declval<Iterator &> ());
-
-  constexpr reverse_iterator () = default;
-  constexpr explicit reverse_iterator (Iterator iterator) : current_ (iterator) {}
-
-  [[nodiscard]] constexpr Iterator base () const { return current_; }
-
-  [[nodiscard]] constexpr reference operator* () const
-  {
-    Iterator iterator = current_;
-    return *--iterator;
-  }
-
-  [[nodiscard]] constexpr auto operator-> () const
-  {
-    Iterator iterator = current_;
-    --iterator;
-    return iterator;
-  }
-
-  constexpr reverse_iterator &operator++ ()
-  {
-    --current_;
-    return *this;
-  }
-
-  constexpr reverse_iterator operator++ (int)
-  {
-    reverse_iterator copy = *this;
-    --current_;
-    return copy;
-  }
-
-  constexpr reverse_iterator &operator-- ()
-  {
-    ++current_;
-    return *this;
-  }
-
-  constexpr reverse_iterator operator-- (int)
-  {
-    reverse_iterator copy = *this;
-    ++current_;
-    return copy;
-  }
-
-  friend constexpr bool operator== (const reverse_iterator &,
-                                    const reverse_iterator &) = default;
-
-private:
-  Iterator current_{};
-};
-
-} // namespace detail
+using detail::reverse_iterator;
 
 template <typename Container>
 [[nodiscard]] constexpr auto begin (Container &container)

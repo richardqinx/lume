@@ -1156,6 +1156,15 @@ template <typename T>
 inline constexpr bool is_trivially_destructible_v
     = is_trivially_destructible<T>::value;
 
+template <typename T>
+struct has_virtual_destructor : bool_constant<__has_virtual_destructor (T)>
+{
+};
+
+template <typename T>
+inline constexpr bool has_virtual_destructor_v
+    = has_virtual_destructor<T>::value;
+
 template <typename T, typename... Args>
 struct is_nothrow_constructible
     : bool_constant<__is_nothrow_constructible (T, Args...)>

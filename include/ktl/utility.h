@@ -26,15 +26,24 @@
 #include <ktl/type_traits.h>
 #include <linux/types.h>
 
-namespace ktl
+#if !defined(_GLIBCXX_MOVE_H) && !defined(_LIBCPP___UTILITY_MOVE_H)
+namespace std
 {
 
 template <typename T>
-[[nodiscard]] constexpr remove_reference_t<T> &&
+[[nodiscard]] constexpr ktl::remove_reference_t<T> &&
 move (T &&t) noexcept
 {
-  return static_cast<remove_reference_t<T> &&> (t);
+  return static_cast<ktl::remove_reference_t<T> &&> (t);
 }
+
+} // namespace std
+#endif
+
+namespace ktl
+{
+
+using std::move;
 
 template <typename T, typename U = T>
 constexpr T

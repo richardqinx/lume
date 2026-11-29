@@ -60,11 +60,20 @@ CheckOptions:
   - key: readability-identifier-naming.TypeAliasCase
     value: lower_case
 
-  # GNU Coding Standards, section 5.4: reserve upper case for macros and enum
-  # constants.
+  # GNU Coding Standards, section 5.4: reserve upper case for macros, enum
+  # constants, and compile-time constants (exempting C++ standard _v traits
+  # and tag objects).
   - key: readability-identifier-naming.MacroDefinitionCase
     value: UPPER_CASE
   - key: readability-identifier-naming.EnumConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.GlobalConstantIgnoredRegexp
+    value: '.*_v$|^(in_place|in_place_type|in_place_index|ignore|nullopt|memory_order_.*)$'
+  - key: readability-identifier-naming.ClassConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.StaticConstantCase
     value: UPPER_CASE
 
   # Kernel C++ ABI symbols that must use reserved double-underscore names.

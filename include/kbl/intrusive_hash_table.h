@@ -99,8 +99,9 @@ namespace kbl
 // dynamically defined bucket storage always perform the modulus operation.
 //
 // Because dynamically-sized hash_tables have an uninitialized state before
-// `init()`, every public operation asserts bucket validity via
-// `LX_DEBUG_ASSERT`.
+// `init()`, operations that access bucket storage assert bucket validity via
+// `LX_DEBUG_ASSERT` (while `clear()`, `clear_unsafe()`, `size()`,
+// `is_empty()`, and `bucket_count()` are safe to call before `init()`).
 inline constexpr size_t DYNAMIC_BUCKET_COUNT = 0;
 
 enum class hash_table_option
@@ -179,12 +180,19 @@ template <typename HashType, typename BucketType>
 class bucket_storage<HashType, BucketType, DYNAMIC_BUCKET_COUNT>
 {
 public:
+  constexpr bucket_storage () noexcept
+      : m_buckets (nullptr), m_bucket_count (0)
+  {
+  }
+
   bucket_storage (ktl::unique_ptr<BucketType[]> buckets,
                   size_t bucket_count) noexcept
       : m_buckets (ktl::move (buckets)),
         m_bucket_count (static_cast<HashType> (bucket_count))
   {
-    LX_DEBUG_ASSERT (bucket_count <= ktl::numeric_limits<HashType>::max ());
+    LX_ASSERT (m_buckets.get () != nullptr);
+    LX_ASSERT (bucket_count > 0);
+    LX_ASSERT (bucket_count <= ktl::numeric_limits<HashType>::max ());
   }
 
   ~bucket_storage () = default;
@@ -235,12 +243,12 @@ public:
   void
   init (ktl::unique_ptr<BucketType[]> buckets, size_t bucket_count) noexcept
   {
-    LX_DEBUG_ASSERT (m_buckets.get () == nullptr);
-    LX_DEBUG_ASSERT (m_bucket_count == 0);
+    LX_ASSERT (m_buckets.get () == nullptr);
+    LX_ASSERT (m_bucket_count == 0);
 
-    LX_DEBUG_ASSERT (buckets.get () != nullptr);
-    LX_DEBUG_ASSERT (bucket_count > 0);
-    LX_DEBUG_ASSERT (bucket_count <= ktl::numeric_limits<HashType>::max ());
+    LX_ASSERT (buckets.get () != nullptr);
+    LX_ASSERT (bucket_count > 0);
+    LX_ASSERT (bucket_count <= ktl::numeric_limits<HashType>::max ());
 
     m_buckets = ktl::move (buckets);
     m_bucket_count = static_cast<HashType> (bucket_count);
@@ -249,7 +257,7 @@ public:
   void
   assert_valid () const noexcept
   {
-    LX_DEBUG_ASSERT (m_buckets.get () != nullptr);
+    LX_DEBUG_ASSERT (m_buckets.get () != nullptr && m_bucket_count > 0);
   }
 
 private:
@@ -291,21 +299,20 @@ struct default_hash_traits
   }
 };
 
-template <typename KeyType, typename PtrType,
-          typename BucketType = singly_linked_list<PtrType>,
-          typename HashType = size_t,
-          HashType NumBuckets = detail::DEFAULT_NUM_BUCKETS,
-          typename KeyTraits = default_keyed_object_traits<
-              KeyType, typename detail::container_ptr_traits<PtrType>::value_type>,
-          typename HashTraits = default_hash_traits<
-              KeyType,
-              typename detail::container_ptr_traits<PtrType>::value_type,
-              HashType, NumBuckets>>
+template <
+    typename KeyType, typename PtrType,
+    typename BucketType = singly_linked_list<PtrType>,
+    typename HashType = size_t,
+    HashType NumBuckets = detail::DEFAULT_NUM_BUCKETS,
+    typename KeyTraits = default_keyed_object_traits<
+        KeyType, typename detail::container_ptr_traits<PtrType>::value_type>,
+    typename HashTraits = default_hash_traits<
+        KeyType, typename detail::container_ptr_traits<PtrType>::value_type,
+        HashType, NumBuckets>>
 class hash_table
 {
 private:
-  template <typename IterTraits>
-  class iterator_impl;
+  template <typename IterTraits> class iterator_impl;
   struct iterator_traits;
   struct const_iterator_traits;
 
@@ -366,8 +373,7 @@ public:
     common_static_asserts ();
   }
 
-  explicit constexpr hash_table (hash_table_option) noexcept
-      : m_buckets (nullptr, 0)
+  explicit constexpr hash_table (hash_table_option) noexcept : m_buckets ()
   {
     static_assert (
         NumBuckets == DYNAMIC_BUCKET_COUNT,
@@ -378,51 +384,53 @@ public:
   void
   init (ktl::unique_ptr<BucketType[]> buckets_storage, size_t bucket_count)
   {
-    static_assert (
-        NumBuckets == DYNAMIC_BUCKET_COUNT,
-        "hash_table::init cannot be used with static bucket count");
+    static_assert (NumBuckets == DYNAMIC_BUCKET_COUNT,
+                   "hash_table::init cannot be used with static bucket count");
     m_buckets.init (ktl::move (buckets_storage), bucket_count);
   }
 
-  ~hash_table ()
-  {
-    LX_DEBUG_ASSERT (ptr_traits::IS_MANAGED || is_empty ());
-  }
+  ~hash_table () { LX_DEBUG_ASSERT (ptr_traits::IS_MANAGED || is_empty ()); }
 
   // Standard begin/end, cbegin/cend iterator accessors.
   [[nodiscard]] iterator
   begin ()
   {
+    m_buckets.assert_valid ();
     return iterator (this, iterator::begin_tag::BEGIN);
   }
 
   [[nodiscard]] const_iterator
   begin () const
   {
+    m_buckets.assert_valid ();
     return const_iterator (this, const_iterator::begin_tag::BEGIN);
   }
 
   [[nodiscard]] const_iterator
   cbegin () const
   {
+    m_buckets.assert_valid ();
     return const_iterator (this, const_iterator::begin_tag::BEGIN);
   }
 
   [[nodiscard]] iterator
   end ()
   {
+    m_buckets.assert_valid ();
     return iterator (this, iterator::end_tag::END);
   }
 
   [[nodiscard]] const_iterator
   end () const
   {
+    m_buckets.assert_valid ();
     return const_iterator (this, const_iterator::end_tag::END);
   }
 
   [[nodiscard]] const_iterator
   cend () const
   {
+    m_buckets.assert_valid ();
     return const_iterator (this, const_iterator::end_tag::END);
   }
 
@@ -536,9 +544,8 @@ public:
     auto *orig = ptr_traits::get_raw (ptr);
 
     ptr_type replaced = bucket.replace_if (
-        [key] (const value_type &other) -> bool {
-          return key_traits::equal_to (key, key_traits::get_key (other));
-        },
+        [key] (const value_type &other) -> bool
+          { return key_traits::equal_to (key, key_traits::get_key (other)); },
         ktl::move (ptr));
 
     if (orig == ptr_traits::get_raw (replaced))
@@ -584,8 +591,8 @@ public:
     m_buckets.assert_valid ();
 
     bucket_type &bucket = get_bucket (key);
-    ptr_type ret
-        = detail::key_erase_utils<bucket_type, key_traits>::erase (bucket, key);
+    ptr_type ret = detail::key_erase_utils<bucket_type, key_traits>::erase (
+        bucket, key);
     if (ret != nullptr)
       {
         --m_count;
@@ -609,6 +616,7 @@ public:
   ptr_type
   erase (value_type &obj)
   {
+    m_buckets.assert_valid ();
     return direct_erase (get_bucket (obj), obj);
   }
 
@@ -620,6 +628,11 @@ public:
   void
   clear ()
   {
+    if (m_buckets.size () == 0)
+      {
+        m_count = 0;
+        return;
+      }
     for (auto &e : m_buckets)
       {
         e.clear ();
@@ -636,12 +649,16 @@ public:
   {
     static_assert (!ptr_traits::IS_MANAGED,
                    "clear_unsafe is not allowed for managed pointers");
-    static_assert (
-        node_traits::node_state_type::NODE_OPTIONS
-            & node_options::ALLOW_CLEAR_UNSAFE,
-        "Container does not support clear_unsafe; add "
-        "node_options::ALLOW_CLEAR_UNSAFE to node options");
+    static_assert (node_traits::node_state_type::NODE_OPTIONS
+                       & node_options::ALLOW_CLEAR_UNSAFE,
+                   "Container does not support clear_unsafe; add "
+                   "node_options::ALLOW_CLEAR_UNSAFE to node options");
 
+    if (m_buckets.size () == 0)
+      {
+        m_count = 0;
+        return;
+      }
     for (auto &e : m_buckets)
       {
         e.clear_unsafe ();
@@ -776,8 +793,7 @@ private:
     }
   };
 
-  template <class IterTraits>
-  class iterator_impl
+  template <class IterTraits> class iterator_impl
   {
   private:
     using iter_type = typename IterTraits::iter_type;
@@ -888,9 +904,9 @@ private:
     }
 
     [[nodiscard]] typename IterTraits::raw_ptr_type
-    operator-> () const noexcept
+    operator->() const noexcept
     {
-      return m_iter.operator-> ();
+      return m_iter.operator->();
     }
 
   private:
@@ -970,7 +986,8 @@ private:
   ptr_type
   direct_erase (bucket_type &bucket, value_type &obj)
   {
-    ptr_type ret = detail::direct_erase_utils<bucket_type>::erase (bucket, obj);
+    ptr_type ret
+        = detail::direct_erase_utils<bucket_type>::erase (bucket, obj);
     if (ret != nullptr)
       {
         --m_count;
@@ -981,17 +998,17 @@ private:
   static typename bucket_type::iterator
   find_in_bucket (bucket_type &bucket, const key_type &key)
   {
-    return bucket.find_if ([key] (const value_type &other) -> bool {
-      return key_traits::equal_to (key, key_traits::get_key (other));
-    });
+    return bucket.find_if (
+        [key] (const value_type &other) -> bool
+          { return key_traits::equal_to (key, key_traits::get_key (other)); });
   }
 
   static typename bucket_type::const_iterator
   find_in_bucket (const bucket_type &bucket, const key_type &key)
   {
-    return bucket.find_if ([key] (const value_type &other) -> bool {
-      return key_traits::equal_to (key, key_traits::get_key (other));
-    });
+    return bucket.find_if (
+        [key] (const value_type &other) -> bool
+          { return key_traits::equal_to (key, key_traits::get_key (other)); });
   }
 
   static constexpr void
@@ -999,12 +1016,11 @@ private:
   {
     using node_state = detail::node_state_t<node_traits, ref_type>;
 
-    static_assert (
-        ktl::is_same_v<ptr_type, typename node_state::ptr_type>,
-        "hash_table pointer type must match its node pointer type");
-    static_assert (
-        !(node_state::NODE_OPTIONS & node_options::ALLOW_REMOVE_FROM_CONTAINER),
-        "hash_table does not support ALLOW_REMOVE_FROM_CONTAINER");
+    static_assert (ktl::is_same_v<ptr_type, typename node_state::ptr_type>,
+                   "hash_table pointer type must match its node pointer type");
+    static_assert (!(node_state::NODE_OPTIONS
+                     & node_options::ALLOW_REMOVE_FROM_CONTAINER),
+                   "hash_table does not support ALLOW_REMOVE_FROM_CONTAINER");
   }
 
   friend iterator;
@@ -1050,19 +1066,18 @@ private:
 // (or tagged_doubly_linked_listable<...>) and pass the matching TagType to
 // tagged_hash_table<> so objects can live in multiple intrusive containers
 // concurrently.
-template <typename KeyType, typename PtrType, typename TagType,
-          typename BucketType = tagged_singly_linked_list<PtrType, TagType>,
-          typename HashType = size_t,
-          HashType NumBuckets = detail::DEFAULT_NUM_BUCKETS,
-          typename KeyTraits = default_keyed_object_traits<
-              KeyType, typename detail::container_ptr_traits<PtrType>::value_type>,
-          typename HashTraits = default_hash_traits<
-              KeyType,
-              typename detail::container_ptr_traits<PtrType>::value_type,
-              HashType, NumBuckets>>
-using tagged_hash_table
-    = hash_table<KeyType, PtrType, BucketType, HashType, NumBuckets, KeyTraits,
-                 HashTraits>;
+template <
+    typename KeyType, typename PtrType, typename TagType,
+    typename BucketType = tagged_singly_linked_list<PtrType, TagType>,
+    typename HashType = size_t,
+    HashType NumBuckets = detail::DEFAULT_NUM_BUCKETS,
+    typename KeyTraits = default_keyed_object_traits<
+        KeyType, typename detail::container_ptr_traits<PtrType>::value_type>,
+    typename HashTraits = default_hash_traits<
+        KeyType, typename detail::container_ptr_traits<PtrType>::value_type,
+        HashType, NumBuckets>>
+using tagged_hash_table = hash_table<KeyType, PtrType, BucketType, HashType,
+                                     NumBuckets, KeyTraits, HashTraits>;
 
 } // namespace kbl
 

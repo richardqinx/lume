@@ -17,11 +17,18 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 <declval> subset for the Lume kernel.
+// Curated freestanding std::declval re-export for the Lume kernel.
 
 #ifndef KTL_DECLVAL_H
 #define KTL_DECLVAL_H
 
-#include <ktl/type_traits.h>
+#include <utility>
+
+namespace ktl
+{
+
+using std::declval;
+
+} // namespace ktl
 
 #endif // KTL_DECLVAL_H

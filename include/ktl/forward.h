@@ -17,35 +17,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 <forward> subset for the Lume kernel.
+// Curated freestanding std::forward re-export for the Lume kernel.
 
 #ifndef KTL_FORWARD_H
 #define KTL_FORWARD_H
 
-#include <ktl/type_traits.h>
-
-#if !defined(_GLIBCXX_MOVE_H) && !defined(_LIBCPP___UTILITY_FORWARD_H)
-namespace std
-{
-
-template <typename T>
-[[nodiscard]] constexpr T &&
-forward (ktl::remove_reference_t<T> &t) noexcept
-{
-  return static_cast<T &&> (t);
-}
-
-template <typename T>
-[[nodiscard]] constexpr T &&
-forward (ktl::remove_reference_t<T> &&t) noexcept
-{
-  static_assert (!ktl::is_lvalue_reference_v<T>,
-                 "cannot forward an rvalue as an lvalue");
-  return static_cast<T &&> (t);
-}
-
-} // namespace std
-#endif
+#include <utility>
 
 namespace ktl
 {

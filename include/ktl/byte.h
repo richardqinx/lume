@@ -17,101 +17,18 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 <byte> subset for the Lume kernel.
+// Curated freestanding std::byte re-exports for the Lume kernel.
 
 #ifndef KTL_BYTE_H
 #define KTL_BYTE_H
 
-#include <ktl/type_traits.h>
+#include <cstddef>
 
 namespace ktl
 {
 
-enum class byte : unsigned char
-{
-};
-
-template <typename IntegerType>
-  requires (is_integral_v<IntegerType>)
-[[nodiscard]] constexpr IntegerType
-to_integer (byte value) noexcept
-{
-  return static_cast<IntegerType> (value);
-}
-
-[[nodiscard]] constexpr byte
-operator<< (byte value, int shift) noexcept
-{
-  return static_cast<byte> (static_cast<unsigned int> (value) << shift);
-}
-
-[[nodiscard]] constexpr byte
-operator>> (byte value, int shift) noexcept
-{
-  return static_cast<byte> (static_cast<unsigned int> (value) >> shift);
-}
-
-[[nodiscard]] constexpr byte
-operator& (byte lhs, byte rhs) noexcept
-{
-  return static_cast<byte> (static_cast<unsigned int> (lhs)
-                            & static_cast<unsigned int> (rhs));
-}
-
-[[nodiscard]] constexpr byte
-operator| (byte lhs, byte rhs) noexcept
-{
-  return static_cast<byte> (static_cast<unsigned int> (lhs)
-                            | static_cast<unsigned int> (rhs));
-}
-
-[[nodiscard]] constexpr byte
-operator^ (byte lhs, byte rhs) noexcept
-{
-  return static_cast<byte> (static_cast<unsigned int> (lhs)
-                            ^ static_cast<unsigned int> (rhs));
-}
-
-[[nodiscard]] constexpr byte
-operator~ (byte value) noexcept
-{
-  return static_cast<byte> (~static_cast<unsigned int> (value));
-}
-
-constexpr byte &
-operator<<= (byte &value, int shift) noexcept
-{
-  value = value << shift;
-  return value;
-}
-
-constexpr byte &
-operator>>= (byte &value, int shift) noexcept
-{
-  value = value >> shift;
-  return value;
-}
-
-constexpr byte &
-operator&= (byte &lhs, byte rhs) noexcept
-{
-  lhs = lhs & rhs;
-  return lhs;
-}
-
-constexpr byte &
-operator|= (byte &lhs, byte rhs) noexcept
-{
-  lhs = lhs | rhs;
-  return lhs;
-}
-
-constexpr byte &
-operator^= (byte &lhs, byte rhs) noexcept
-{
-  lhs = lhs ^ rhs;
-  return lhs;
-}
+using std::byte;
+using std::to_integer;
 
 } // namespace ktl
 

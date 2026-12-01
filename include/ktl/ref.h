@@ -17,80 +17,23 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 <functional> reference wrappers for the Lume kernel.
+// Curated freestanding reference_wrapper re-exports for the Lume kernel.
 
 #ifndef KTL_REF_H
 #define KTL_REF_H
 
-#include <ktl/functional.h>
-#include <ktl/type_traits.h>
-#include <ktl/utility.h>
+#include <functional>
 
 namespace ktl
 {
 
-template <typename T>
-class reference_wrapper
-{
-public:
-  using type = T;
-
-  constexpr reference_wrapper (T &value) noexcept
-      : pointer_ (__builtin_addressof (value))
-  {
-  }
-  reference_wrapper (T &&) = delete;
-
-  constexpr reference_wrapper (const reference_wrapper &) noexcept = default;
-  constexpr reference_wrapper &operator= (const reference_wrapper &) noexcept = default;
-
-  [[nodiscard]] constexpr operator T & () const noexcept { return *pointer_; }
-  [[nodiscard]] constexpr T &get () const noexcept { return *pointer_; }
-
-  template <typename... Args>
-  constexpr decltype (ktl::invoke (declval<T &> (), declval<Args> ()...))
-  operator() (Args &&...args) const
-      noexcept (noexcept (ktl::invoke (*pointer_,
-                                       ktl::forward<Args> (args)...)))
-  {
-    return ktl::invoke (*pointer_, ktl::forward<Args> (args)...);
-  }
-
-private:
-  T *pointer_;
-};
-
-template <typename T>
-[[nodiscard]] constexpr reference_wrapper<T> ref (T &value) noexcept
-{
-  return reference_wrapper<T> (value);
-}
-
-template <typename T>
-[[nodiscard]] constexpr reference_wrapper<T>
-ref (reference_wrapper<T> value) noexcept
-{
-  return value;
-}
-
-template <typename T>
-void ref (const T &&) = delete;
-
-template <typename T>
-[[nodiscard]] constexpr reference_wrapper<const T> cref (const T &value) noexcept
-{
-  return reference_wrapper<const T> (value);
-}
-
-template <typename T>
-[[nodiscard]] constexpr reference_wrapper<const T>
-cref (reference_wrapper<T> value) noexcept
-{
-  return reference_wrapper<const T> (value.get ());
-}
-
-template <typename T>
-void cref (const T &&) = delete;
+using std::cref;
+using std::ref;
+using std::reference_wrapper;
+using std::unwrap_ref_decay;
+using std::unwrap_ref_decay_t;
+using std::unwrap_reference;
+using std::unwrap_reference_t;
 
 } // namespace ktl
 

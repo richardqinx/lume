@@ -17,39 +17,22 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 <new> subset for the Lume kernel.
+// Curated freestanding <new> re-exports for the Lume kernel.
 
 #ifndef KTL_NEW_H
 #define KTL_NEW_H
 
-#include <stddef.h>
+#include <new>
 
 namespace ktl
 {
 
-enum class align_val_t : size_t
-{
-};
-
-struct destroying_delete_t
-{
-  explicit destroying_delete_t () = default;
-};
-
-inline constexpr destroying_delete_t destroying_delete{};
-
-struct nothrow_t
-{
-  explicit nothrow_t () = default;
-};
-
-inline constexpr nothrow_t nothrow{};
-
-template <typename T>
-[[nodiscard]] constexpr T *launder (T *pointer) noexcept
-{
-  return __builtin_launder (pointer);
-}
+using std::align_val_t;
+using std::destroying_delete;
+using std::destroying_delete_t;
+using std::launder;
+using std::nothrow;
+using std::nothrow_t;
 
 } // namespace ktl
 

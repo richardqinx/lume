@@ -17,59 +17,28 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 numeric operations for the Lume kernel.
+// Curated freestanding <numeric> re-exports for the Lume kernel.
 
 #ifndef KTL_NUMERIC_H
 #define KTL_NUMERIC_H
 
-#include <ktl/utility.h>
+#include <numeric>
 
 namespace ktl
 {
 
-template <typename InputIterator, typename T>
-constexpr T accumulate (InputIterator first, InputIterator last, T init)
-{
-  for (; first != last; ++first)
-    init = ktl::move (init) + *first;
-  return init;
-}
-
-template <typename InputIterator, typename T, typename BinaryOperation>
-constexpr T accumulate (InputIterator first, InputIterator last, T init,
-                        BinaryOperation operation)
-{
-  for (; first != last; ++first)
-    init = operation (ktl::move (init), *first);
-  return init;
-}
-
-template <typename InputIterator, typename T, typename BinaryOperation>
-constexpr T reduce (InputIterator first, InputIterator last, T init,
-                    BinaryOperation operation)
-{
-  for (; first != last; ++first)
-    init = operation (ktl::move (init), *first);
-  return init;
-}
-
-template <typename InputIterator, typename T>
-constexpr T reduce (InputIterator first, InputIterator last, T init)
-{
-  return ktl::reduce (first, last, ktl::move (init),
-                      [] (auto &&lhs, auto &&rhs) {
-                        return ktl::forward<decltype (lhs)> (lhs)
-                               + ktl::forward<decltype (rhs)> (rhs);
-                      });
-}
-
-template <typename InputIterator>
-constexpr auto reduce (InputIterator first, InputIterator last)
-    -> remove_cvref_t<decltype (*first)>
-{
-  using value_type = remove_cvref_t<decltype (*first)>;
-  return ktl::reduce (first, last, value_type{});
-}
+using std::accumulate;
+using std::gcd;
+using std::lcm;
+using std::midpoint;
+using std::reduce;
+#if __cplusplus > 202302L
+using std::add_sat;
+using std::div_sat;
+using std::mul_sat;
+using std::saturate_cast;
+using std::sub_sat;
+#endif
 
 } // namespace ktl
 

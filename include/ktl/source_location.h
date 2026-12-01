@@ -17,56 +17,17 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 <source_location> subset for the Lume kernel.
+// Curated freestanding <source_location> re-export for the Lume kernel.
 
 #ifndef KTL_SOURCE_LOCATION_H
 #define KTL_SOURCE_LOCATION_H
 
-#include <stdint.h>
+#include <source_location>
 
 namespace ktl
 {
 
-class source_location
-{
-public:
-  using line_type = uint32_t;
-  using column_type = uint32_t;
-
-#if defined(__has_builtin) && __has_builtin(__builtin_COLUMN)
-#define KTL_DEFAULT_COLUMN __builtin_COLUMN ()
-#else
-#define KTL_DEFAULT_COLUMN 0U
-#endif
-
-  static consteval source_location
-  current (const char *file = __builtin_FILE (),
-           line_type line = __builtin_LINE (),
-           const char *function = __builtin_FUNCTION (),
-           column_type column = KTL_DEFAULT_COLUMN) noexcept
-  {
-    return source_location (file, line, function, column);
-  }
-
-#undef KTL_DEFAULT_COLUMN
-
-  constexpr const char *file_name () const noexcept { return file_; }
-  constexpr line_type line () const noexcept { return line_; }
-  constexpr const char *function_name () const noexcept { return function_; }
-  constexpr column_type column () const noexcept { return column_; }
-
-private:
-  constexpr source_location (const char *file, line_type line,
-                             const char *function, column_type column) noexcept
-      : file_ (file), line_ (line), function_ (function), column_ (column)
-  {
-  }
-
-  const char *file_;
-  line_type line_;
-  const char *function_;
-  column_type column_;
-};
+using std::source_location;
 
 } // namespace ktl
 

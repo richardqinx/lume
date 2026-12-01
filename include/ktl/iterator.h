@@ -17,345 +17,58 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 iterator operations for the Lume kernel.
+// Curated freestanding <iterator> re-exports for the Lume kernel.
 
 #ifndef KTL_ITERATOR_H
 #define KTL_ITERATOR_H
 
-#include <ktl/array.h>
-#include <ktl/detail/reverse_iterator.h>
-#include <ktl/initializer_list.h>
-#include <ktl/type_traits.h>
-#include <stddef.h>
+#include <iterator>
 
 namespace ktl
 {
 
-struct input_iterator_tag
-{
-};
-struct output_iterator_tag
-{
-};
-struct forward_iterator_tag : public input_iterator_tag
-{
-};
-struct bidirectional_iterator_tag : public forward_iterator_tag
-{
-};
-struct random_access_iterator_tag : public bidirectional_iterator_tag
-{
-};
-struct contiguous_iterator_tag : public random_access_iterator_tag
-{
-};
-
-using detail::reverse_iterator;
-
-template <typename Container>
-[[nodiscard]] constexpr auto begin (Container &container)
-    -> decltype (container.begin ())
-{
-  return container.begin ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto begin (const Container &container)
-    -> decltype (container.begin ())
-{
-  return container.begin ();
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr T *begin (T (&array)[N]) noexcept
-{
-  return array;
-}
-
-template <typename T>
-[[nodiscard]] constexpr const T *begin (initializer_list<T> values) noexcept
-{
-  return values.begin ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto cbegin (const Container &container)
-    -> decltype (ktl::begin (container))
-{
-  return ktl::begin (container);
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr const T *cbegin (const T (&array)[N]) noexcept
-{
-  return array;
-}
-
-template <typename T>
-[[nodiscard]] constexpr const T *cbegin (initializer_list<T> values) noexcept
-{
-  return values.begin ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto end (Container &container)
-    -> decltype (container.end ())
-{
-  return container.end ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto end (const Container &container)
-    -> decltype (container.end ())
-{
-  return container.end ();
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr T *end (T (&array)[N]) noexcept
-{
-  return array + N;
-}
-
-template <typename T>
-[[nodiscard]] constexpr const T *end (initializer_list<T> values) noexcept
-{
-  return values.end ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto cend (const Container &container)
-    -> decltype (ktl::end (container))
-{
-  return ktl::end (container);
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr const T *cend (const T (&array)[N]) noexcept
-{
-  return array + N;
-}
-
-template <typename T>
-[[nodiscard]] constexpr const T *cend (initializer_list<T> values) noexcept
-{
-  return values.end ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto data (Container &container)
-    -> decltype (container.data ())
-{
-  return container.data ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto data (const Container &container)
-    -> decltype (container.data ())
-{
-  return container.data ();
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr T *data (T (&array)[N]) noexcept
-{
-  return array;
-}
-
-template <typename T>
-[[nodiscard]] constexpr const T *data (initializer_list<T> values) noexcept
-{
-  return values.begin ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto empty (const Container &container)
-    -> decltype (container.empty ())
-{
-  return container.empty ();
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr bool empty (const T (&)[N]) noexcept
-{
-  return N == 0;
-}
-
-template <typename T>
-[[nodiscard]] constexpr bool empty (initializer_list<T> values) noexcept
-{
-  return values.size () == 0;
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto size (const Container &container)
-    -> decltype (container.size ())
-{
-  return container.size ();
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr size_t size (const T (&)[N]) noexcept
-{
-  return N;
-}
-
-template <typename T>
-[[nodiscard]] constexpr size_t size (initializer_list<T> values) noexcept
-{
-  return values.size ();
-}
-
-template <typename Iterator>
-constexpr void advance (Iterator &iterator, ptrdiff_t distance)
-{
-  if constexpr (requires { iterator += distance; })
-    iterator += distance;
-  else if (distance >= 0)
-    for (; distance > 0; --distance)
-      ++iterator;
-  else
-    for (; distance < 0; ++distance)
-      --iterator;
-}
-
-template <typename Iterator>
-[[nodiscard]] constexpr ptrdiff_t distance (Iterator first, Iterator last)
-{
-  if constexpr (requires { last - first; })
-    return last - first;
-  else
-    {
-      ptrdiff_t result = 0;
-      for (; first != last; ++first)
-        ++result;
-      return result;
-    }
-}
-
-template <typename Iterator>
-[[nodiscard]] constexpr Iterator next (Iterator iterator,
-                                       ptrdiff_t distance = 1)
-{
-  ktl::advance (iterator, distance);
-  return iterator;
-}
-
-template <typename Iterator>
-[[nodiscard]] constexpr Iterator prev (Iterator iterator,
-                                       ptrdiff_t distance = 1)
-{
-  ktl::advance (iterator, -distance);
-  return iterator;
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto rbegin (Container &container)
-    -> decltype (container.rbegin ())
-{
-  return container.rbegin ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto rbegin (const Container &container)
-    -> decltype (container.rbegin ())
-{
-  return container.rbegin ();
-}
-
-template <typename Container>
-  requires (!requires (Container &value) { value.rbegin (); }
-            && requires (Container &value) { value.begin (); value.end (); })
-[[nodiscard]] constexpr auto rbegin (Container &container)
-{
-  using iterator_type = decltype (container.end ());
-  return detail::reverse_iterator<iterator_type> (container.end ());
-}
-
-template <typename Container>
-  requires (!requires (const Container &value) { value.rbegin (); }
-            && requires (const Container &value) {
-                 value.begin ();
-                 value.end ();
-               })
-[[nodiscard]] constexpr auto rbegin (const Container &container)
-{
-  using iterator_type = decltype (container.end ());
-  return detail::reverse_iterator<iterator_type> (container.end ());
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr auto rbegin (T (&array)[N]) noexcept
-{
-  return detail::reverse_iterator<T *> (array + N);
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto rend (Container &container)
-    -> decltype (container.rend ())
-{
-  return container.rend ();
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto rend (const Container &container)
-    -> decltype (container.rend ())
-{
-  return container.rend ();
-}
-
-template <typename Container>
-  requires (!requires (Container &value) { value.rend (); }
-            && requires (Container &value) { value.begin (); value.end (); })
-[[nodiscard]] constexpr auto rend (Container &container)
-{
-  using iterator_type = decltype (container.begin ());
-  return detail::reverse_iterator<iterator_type> (container.begin ());
-}
-
-template <typename Container>
-  requires (!requires (const Container &value) { value.rend (); }
-            && requires (const Container &value) {
-                 value.begin ();
-                 value.end ();
-               })
-[[nodiscard]] constexpr auto rend (const Container &container)
-{
-  using iterator_type = decltype (container.begin ());
-  return detail::reverse_iterator<iterator_type> (container.begin ());
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr auto rend (T (&array)[N]) noexcept
-{
-  return detail::reverse_iterator<T *> (array);
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto crbegin (const Container &container)
-    -> decltype (ktl::rbegin (container))
-{
-  return ktl::rbegin (container);
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr auto crbegin (const T (&array)[N]) noexcept
-{
-  return detail::reverse_iterator<const T *> (array + N);
-}
-
-template <typename Container>
-[[nodiscard]] constexpr auto crend (const Container &container)
-    -> decltype (ktl::rend (container))
-{
-  return ktl::rend (container);
-}
-
-template <typename T, size_t N>
-[[nodiscard]] constexpr auto crend (const T (&array)[N]) noexcept
-{
-  return detail::reverse_iterator<const T *> (array);
-}
+using std::advance;
+using std::begin;
+using std::bidirectional_iterator;
+using std::bidirectional_iterator_tag;
+using std::cbegin;
+using std::cend;
+using std::contiguous_iterator;
+using std::contiguous_iterator_tag;
+using std::crbegin;
+using std::crend;
+using std::data;
+using std::default_sentinel;
+using std::default_sentinel_t;
+using std::distance;
+using std::empty;
+using std::end;
+using std::forward_iterator;
+using std::forward_iterator_tag;
+using std::input_iterator;
+using std::input_iterator_tag;
+using std::input_or_output_iterator;
+using std::iter_difference_t;
+using std::iter_reference_t;
+using std::iter_rvalue_reference_t;
+using std::iter_value_t;
+using std::iterator_traits;
+using std::make_reverse_iterator;
+using std::next;
+using std::output_iterator;
+using std::output_iterator_tag;
+using std::prev;
+using std::random_access_iterator;
+using std::random_access_iterator_tag;
+using std::rbegin;
+using std::rend;
+using std::reverse_iterator;
+using std::sentinel_for;
+using std::size;
+using std::sized_sentinel_for;
+using std::ssize;
+using std::unreachable_sentinel;
+using std::unreachable_sentinel_t;
 
 } // namespace ktl
 

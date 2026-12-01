@@ -17,72 +17,12 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Freestanding C++23 <initializer_list> subset for the Lume kernel.
+// Curated freestanding <initializer_list> re-export for the Lume kernel.
 
 #ifndef KTL_INITIALIZER_LIST_H
 #define KTL_INITIALIZER_LIST_H
 
-#include <stddef.h>
-
-namespace std
-{
-
-template <typename T>
-class initializer_list
-{
-public:
-  using value_type = T;
-  using reference = const T &;
-  using const_reference = const T &;
-  using size_type = size_t;
-  using iterator = const T *;
-  using const_iterator = const T *;
-
-  constexpr initializer_list () noexcept : first_ (nullptr), size_ (0) {}
-
-  [[nodiscard]] constexpr size_type
-  size () const noexcept
-  {
-    return size_;
-  }
-
-  [[nodiscard]] constexpr const_iterator
-  begin () const noexcept
-  {
-    return first_;
-  }
-
-  [[nodiscard]] constexpr const_iterator
-  end () const noexcept
-  {
-    return first_ + size_;
-  }
-
-private:
-  constexpr initializer_list (const_iterator first, size_type size) noexcept
-      : first_ (first), size_ (size)
-  {
-  }
-
-  const_iterator first_;
-  size_type size_;
-};
-
-template <typename T>
-[[nodiscard]] constexpr const T *
-begin (initializer_list<T> values) noexcept
-{
-  return values.begin ();
-}
-
-template <typename T>
-[[nodiscard]] constexpr const T *
-end (initializer_list<T> values) noexcept
-{
-  return values.end ();
-}
-
-} // namespace std
+#include <initializer_list>
 
 namespace ktl
 {

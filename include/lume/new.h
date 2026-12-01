@@ -19,35 +19,13 @@
  */
 // Freestanding placement new and delete operators for Lume.
 //
-// Global allocating `operator new` is intentionally omitted: kernel code must
-// never perform implicit heap allocations without explicit allocator and OOM
-// handling.
+// Delegates to <ktl/new.h> (vendored libstdc++ freestanding <new>) so
+// placement new/delete never conflict regardless of header include order.
+// Global allocating `operator new` has no definition in the kernel.
 
 #ifndef LUME_NEW_H
 #define LUME_NEW_H
 
-#include <stddef.h>
-
-[[nodiscard]] inline void *
-operator new (size_t, void *ptr) noexcept
-{
-  return ptr;
-}
-
-[[nodiscard]] inline void *
-operator new[] (size_t, void *ptr) noexcept
-{
-  return ptr;
-}
-
-inline void
-operator delete (void *, void *) noexcept
-{
-}
-
-inline void
-operator delete[] (void *, void *) noexcept
-{
-}
+#include <ktl/new.h>
 
 #endif // LUME_NEW_H

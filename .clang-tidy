@@ -44,7 +44,7 @@ FormatStyle: file
 # of project checks.
 SystemHeaders: false
 HeaderFilterRegex: '.*'
-ExcludeHeaderFilterRegex: '(^|/)(include/(libc|linux|uapi|asm-generic|generated|config)/|arch/[^/]+/include/(uapi|generated)/|scripts/|lume-legacy/)'
+ExcludeHeaderFilterRegex: '(^|/)(include/(libc|ktl/libstdc\+\+|linux|uapi|asm-generic|generated|config)/|arch/[^/]+/include/(uapi|generated)/|scripts/|lume-legacy/)'
 
 CheckOptions:
   # GNU Coding Standards, section 5.4: use lower case with underscores.

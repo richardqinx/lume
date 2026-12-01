@@ -17,18 +17,22 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
+// Curated freestanding <ranges> re-exports for the Lume kernel.
 
 #ifndef KTL_RANGES_H
 #define KTL_RANGES_H
 
-#include <ktl/detail/ranges_algorithm.h>
-#include <ktl/detail/ranges_core.h>
-#include <ktl/detail/ranges_views.h>
+#include <ranges>
 
 namespace ktl
 {
 
-namespace views = ranges::views;
+namespace ranges
+{
+using namespace std::ranges;
+} // namespace ranges
+
+namespace views = std::views;
 
 } // namespace ktl
 

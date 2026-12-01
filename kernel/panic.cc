@@ -44,6 +44,19 @@ __ktl_verbose_abort (const char *format, ...) noexcept
 
 } // namespace ktl::detail
 
+namespace std
+{
+
+[[noreturn]] void
+__glibcxx_assert_fail (const char *file, int line, const char *function,
+                       const char *condition) noexcept
+{
+  (void) function;
+  lume_assert_fail (file, line, condition);
+}
+
+} // namespace std
+
 extern "C" void
 lume_assert_fail (const char *file, int line, const char *expr)
 {

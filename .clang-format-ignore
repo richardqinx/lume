@@ -1,6 +1,7 @@
 # Traditional C files follow Linux kernel style (checked by scripts/checkpatch.pl).
 *.c
 include/libc/
+include/ktl/libstdc++/
 
 # Linux Kbuild / UAPI / generated headers and build scripts.
 include/linux/

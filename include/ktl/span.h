@@ -28,7 +28,8 @@
 #include <ktl/iterator.h>
 #include <ktl/detail/ranges_core.h>
 #include <ktl/type_traits.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace ktl
 {

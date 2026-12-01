@@ -20,9 +20,9 @@
 #ifndef LUME_STATUS_H
 #define LUME_STATUS_H
 
-#include <linux/types.h>
+#include <stdint.h>
 
-typedef s32 lx_status_t;
+typedef int32_t lx_status_t;
 
 // Operation succeeded.
 #define LX_OK ((lx_status_t)0)

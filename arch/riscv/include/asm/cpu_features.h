@@ -23,11 +23,12 @@
 #define ARCH_RISCV_ASM_CPU_FEATURES_H
 
 #include <ktl/string_view.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <lume/cpu.h>
 
 // Curated set of RISC-V extensions relevant to the Lume kernel.
-enum class riscv_feature : u32
+enum class riscv_feature : uint32_t
 {
   // Single-letter base and standard extensions.
   I = 0,
@@ -66,12 +67,12 @@ using riscv_feature_set = cpu_feature_set<riscv_feature>;
 struct riscv_cpu_caps
 {
   riscv_feature_set features{};
-  u32 cbom_block_size = 0;
-  u32 cboz_block_size = 0;
-  u64 vlenb = 0;
-  u64 mvendorid = 0;
-  u64 marchid = 0;
-  u64 mimpid = 0;
+  uint32_t cbom_block_size = 0;
+  uint32_t cboz_block_size = 0;
+  uint64_t vlenb = 0;
+  uint64_t mvendorid = 0;
+  uint64_t marchid = 0;
+  uint64_t mimpid = 0;
 };
 
 // Parse a standard devicetree `riscv,isa` string (for example
@@ -82,9 +83,9 @@ riscv_parse_isa_string (ktl::string_view isa) noexcept;
 
 // Look up human-readable vendor / microarchitecture strings from SBI
 // mvendorid / marchid values (returns nullptr if unknown).
-[[nodiscard]] const char *riscv_vendor_name (u64 mvendorid) noexcept;
-[[nodiscard]] const char *riscv_arch_name (u64 mvendorid,
-                                           u64 marchid) noexcept;
+[[nodiscard]] const char *riscv_vendor_name (uint64_t mvendorid) noexcept;
+[[nodiscard]] const char *riscv_arch_name (uint64_t mvendorid,
+                                           uint64_t marchid) noexcept;
 
 // Aggregate per-hart capabilities into the system-wide common capability set
 // (features are intersected across all reported harts).

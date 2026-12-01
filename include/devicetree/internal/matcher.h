@@ -28,12 +28,13 @@
 #include <ktl/tuple.h>
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace devicetree
 {
 
-enum class scan_state : u8;
+enum class scan_state : uint8_t;
 
 namespace internal
 {
@@ -47,11 +48,12 @@ constexpr void
 for_each_matcher_impl (Visitor &&visitor, ktl::index_sequence<Is...>,
                        Matchers &&...matchers)
 {
-  auto wrapper = [&] (auto &matcher, size_t index) -> bool {
-    visitor (matcher, index);
-    return true;
-  };
-  [[maybe_unused]] bool res[] = {wrapper (matchers, Is)...};
+  auto wrapper = [&] (auto &matcher, size_t index) -> bool
+    {
+      visitor (matcher, index);
+      return true;
+    };
+  [[maybe_unused]] bool res[] = { wrapper (matchers, Is)... };
 }
 
 template <typename Visitor, typename... Matchers>
@@ -61,16 +63,16 @@ for_each_matcher (Visitor &&visitor, Matchers &&...matchers)
   static_assert ((... && ktl::is_invocable_v<Visitor, Matchers, size_t>),
                  "Visitor must be invocable with each matcher and index");
   static_assert (
-      (... && ktl::is_same_v<visitor_result_type<Visitor, Matchers...>,
-                             ktl::invoke_result_t<Visitor, Matchers, size_t>>),
+      (...
+       && ktl::is_same_v<visitor_result_type<Visitor, Matchers...>,
+                         ktl::invoke_result_t<Visitor, Matchers, size_t>>),
       "Visitor must return the same type for all matchers");
   for_each_matcher_impl (ktl::forward<Visitor> (visitor),
                          ktl::make_index_sequence<sizeof...(Matchers)>{},
                          ktl::forward<Matchers> (matchers)...);
 }
 
-template <typename ScanState>
-class matcher_visit_impl
+template <typename ScanState> class matcher_visit_impl
 {
 public:
   constexpr matcher_visit_impl () noexcept = default;
@@ -144,7 +146,10 @@ public:
   scan_state on_node (const node_path &path, const property_decoder &decoder);
   scan_state on_scan ();
   scan_state on_subtree (const node_path &path);
-  void on_done () {}
+  void
+  on_done ()
+  {
+  }
   void on_error (ktl::string_view error);
 };
 

@@ -29,7 +29,8 @@
 #include <ktl/new.h>
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <lume/new.h>
 
 namespace ktl

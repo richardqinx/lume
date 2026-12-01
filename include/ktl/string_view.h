@@ -25,7 +25,8 @@
 #include <ktl/detail/verbose_abort.h>
 #include <ktl/iterator.h>
 #include <ktl/utility.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace ktl
 {

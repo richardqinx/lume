@@ -26,9 +26,9 @@
 namespace
 {
 
-constexpr u64 VENDOR_SIFIVE = 0x489;
-constexpr u64 VENDOR_THEAD = 0x5b7;
-constexpr u64 SIFIVE_ARCH_7SERIES = 0x8000000000000007ULL;
+constexpr uint64_t VENDOR_SIFIVE = 0x489;
+constexpr uint64_t VENDOR_THEAD = 0x5b7;
+constexpr uint64_t SIFIVE_ARCH_7SERIES = 0x8000000000000007ULL;
 
 struct ext_entry
 {
@@ -37,13 +37,20 @@ struct ext_entry
 };
 
 constexpr ext_entry MULTI_LETTER_EXTS[] = {
-  {"zicsr", riscv_feature::ZICSR},       {"zifencei", riscv_feature::ZIFENCEI},
-  {"zicntr", riscv_feature::ZICNTR},     {"zihpm", riscv_feature::ZIHPM},
-  {"zicbom", riscv_feature::ZICBOM},     {"zicboz", riscv_feature::ZICBOZ},
-  {"zba", riscv_feature::ZBA},           {"zbb", riscv_feature::ZBB},
-  {"zbs", riscv_feature::ZBS},           {"svpbmt", riscv_feature::SVPBMT},
-  {"svnapot", riscv_feature::SVNAPOT},   {"svinval", riscv_feature::SVINVAL},
-  {"sstc", riscv_feature::SSTC},         {"sscofpmf", riscv_feature::SSCOFPMF},
+  { "zicsr", riscv_feature::ZICSR },
+  { "zifencei", riscv_feature::ZIFENCEI },
+  { "zicntr", riscv_feature::ZICNTR },
+  { "zihpm", riscv_feature::ZIHPM },
+  { "zicbom", riscv_feature::ZICBOM },
+  { "zicboz", riscv_feature::ZICBOZ },
+  { "zba", riscv_feature::ZBA },
+  { "zbb", riscv_feature::ZBB },
+  { "zbs", riscv_feature::ZBS },
+  { "svpbmt", riscv_feature::SVPBMT },
+  { "svnapot", riscv_feature::SVNAPOT },
+  { "svinval", riscv_feature::SVINVAL },
+  { "sstc", riscv_feature::SSTC },
+  { "sscofpmf", riscv_feature::SSCOFPMF },
 };
 
 constexpr char
@@ -269,7 +276,7 @@ riscv_parse_isa_string (ktl::string_view isa) noexcept
 }
 
 const char *
-riscv_vendor_name (u64 mvendorid) noexcept
+riscv_vendor_name (uint64_t mvendorid) noexcept
 {
   switch (mvendorid)
     {
@@ -283,7 +290,7 @@ riscv_vendor_name (u64 mvendorid) noexcept
 }
 
 const char *
-riscv_arch_name (u64 mvendorid, u64 marchid) noexcept
+riscv_arch_name (uint64_t mvendorid, uint64_t marchid) noexcept
 {
   if (mvendorid == VENDOR_SIFIVE && marchid == SIFIVE_ARCH_7SERIES)
     {
@@ -323,8 +330,8 @@ riscv_cpu_caps_add_hart (const riscv_cpu_caps &hart_caps) noexcept
     }
   else
     {
-      g_system_caps.cbom_block_size
-          = ktl::min (g_system_caps.cbom_block_size, hart_caps.cbom_block_size);
+      g_system_caps.cbom_block_size = ktl::min (g_system_caps.cbom_block_size,
+                                                hart_caps.cbom_block_size);
     }
 
   if (!g_system_caps.features.has (riscv_feature::ZICBOZ)
@@ -334,8 +341,8 @@ riscv_cpu_caps_add_hart (const riscv_cpu_caps &hart_caps) noexcept
     }
   else
     {
-      g_system_caps.cboz_block_size
-          = ktl::min (g_system_caps.cboz_block_size, hart_caps.cboz_block_size);
+      g_system_caps.cboz_block_size = ktl::min (g_system_caps.cboz_block_size,
+                                                hart_caps.cboz_block_size);
     }
 
   if (!g_system_caps.features.has (riscv_feature::V) || hart_caps.vlenb == 0)

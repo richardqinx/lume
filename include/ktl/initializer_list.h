@@ -22,7 +22,7 @@
 #ifndef KTL_INITIALIZER_LIST_H
 #define KTL_INITIALIZER_LIST_H
 
-#include <linux/types.h>
+#include <stddef.h>
 
 namespace std
 {

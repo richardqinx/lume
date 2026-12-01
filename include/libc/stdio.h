@@ -5,8 +5,8 @@
 #define LIBC_STDIO_H
 
 #include <libc/stdarg.h>
-#include <linux/stddef.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 // All anybody really wants from stdio is printf.
 

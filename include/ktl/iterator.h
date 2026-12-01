@@ -26,7 +26,7 @@
 #include <ktl/detail/reverse_iterator.h>
 #include <ktl/initializer_list.h>
 #include <ktl/type_traits.h>
-#include <linux/types.h>
+#include <stddef.h>
 
 namespace ktl
 {

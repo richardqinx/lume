@@ -13,7 +13,8 @@
 #define KTL_DETAIL_REVERSE_ITERATOR_H
 
 #include <ktl/type_traits.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace ktl::detail
 {

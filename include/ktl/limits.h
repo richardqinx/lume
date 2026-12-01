@@ -23,7 +23,8 @@
 #define KTL_LIMITS_H
 
 #include <ktl/type_traits.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace ktl
 {

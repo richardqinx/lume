@@ -22,8 +22,8 @@
 #ifndef LIBC_STRING_H
 #define LIBC_STRING_H
 
-#include <linux/stddef.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C"

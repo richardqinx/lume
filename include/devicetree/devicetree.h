@@ -36,20 +36,20 @@
 #include <ktl/string_view.h>
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <lume/assert.h>
 
 namespace devicetree
 {
 
-using byte_view = ktl::span<const u8>;
+using byte_view = ktl::span<const uint8_t>;
 
-inline constexpr u32 REG_DEFAULT_ADDRESS_CELLS = 2;
-inline constexpr u32 REG_DEFAULT_SIZE_CELLS = 1;
+inline constexpr uint32_t REG_DEFAULT_ADDRESS_CELLS = 2;
+inline constexpr uint32_t REG_DEFAULT_SIZE_CELLS = 1;
 
 // Individual N-tuple element of a `prop-encoded-array`.
-template <size_t N>
-class prop_encoded_array_element
+template <size_t N> class prop_encoded_array_element
 {
 public:
   static constexpr size_t FIELDS = N;
@@ -58,8 +58,7 @@ public:
   constexpr prop_encoded_array_element (const prop_encoded_array_element &)
       = default;
   constexpr prop_encoded_array_element &
-  operator= (const prop_encoded_array_element &)
-      = default;
+  operator= (const prop_encoded_array_element &) = default;
 
   constexpr prop_encoded_array_element (byte_view raw_element,
                                         const ktl::array<size_t, N> &num_cells)
@@ -72,20 +71,20 @@ public:
             continue;
           }
         m_elements[i] = internal::parse_cells (
-            raw_element.subspan (offset, sizeof (u32) * num_cells[i]),
-            static_cast<u32> (num_cells[i]));
-        offset += num_cells[i] * sizeof (u32);
+            raw_element.subspan (offset, sizeof (uint32_t) * num_cells[i]),
+            static_cast<uint32_t> (num_cells[i]));
+        offset += num_cells[i] * sizeof (uint32_t);
       }
   }
 
-  [[nodiscard]] constexpr ktl::optional<u64>
+  [[nodiscard]] constexpr ktl::optional<uint64_t>
   operator[] (size_t index) const noexcept
   {
     return m_elements[index];
   }
 
 private:
-  ktl::array<ktl::optional<u64>, N> m_elements{};
+  ktl::array<ktl::optional<uint64_t>, N> m_elements{};
 };
 
 // Represents a `prop-encoded-array` of N-tuples.
@@ -100,12 +99,11 @@ public:
 
   template <typename... Elements>
   explicit constexpr prop_encoded_array (byte_view data, Elements... num_cells)
-      : m_cells_for_elements ({static_cast<size_t> (num_cells)...}),
+      : m_cells_for_elements ({ static_cast<size_t> (num_cells)... }),
         m_entry_size (ktl::accumulate (
             m_cells_for_elements.begin (), m_cells_for_elements.end (),
-            size_t{0}, [] (size_t acc, size_t cells) {
-              return acc + cells * sizeof (u32);
-            })),
+            size_t{ 0 }, [] (size_t acc, size_t cells)
+              { return acc + cells * sizeof (uint32_t); })),
         m_prop_encoded_raw (data)
   {
     static_assert (sizeof...(Elements) == N);
@@ -261,8 +259,7 @@ struct node_path : public kbl::sized_doubly_linked_list<node *>
 };
 
 // Forward-iterable view over a separator-delimited string list (default NUL).
-template <char Separator = '\0'>
-class string_list
+template <char Separator = '\0'> class string_list
 {
 public:
   class iterator
@@ -351,13 +348,13 @@ class reg_property_element : public prop_encoded_array_element<2>
 public:
   using prop_encoded_array_element<2>::prop_encoded_array_element;
 
-  [[nodiscard]] constexpr ktl::optional<u64>
+  [[nodiscard]] constexpr ktl::optional<uint64_t>
   address () const noexcept
   {
     return (*this)[0];
   }
 
-  [[nodiscard]] constexpr ktl::optional<u64>
+  [[nodiscard]] constexpr ktl::optional<uint64_t>
   size () const noexcept
   {
     return (*this)[1];
@@ -368,7 +365,8 @@ class reg_property : public prop_encoded_array<reg_property_element>
 {
 public:
   [[nodiscard]] static ktl::optional<reg_property>
-  create (u32 num_address_cells, u32 num_size_cells, byte_view bytes);
+  create (uint32_t num_address_cells, uint32_t num_size_cells,
+          byte_view bytes);
 
   [[nodiscard]] static ktl::optional<reg_property>
   create (const property_decoder &decoder, byte_view bytes);
@@ -382,19 +380,19 @@ class ranges_property_element : public prop_encoded_array_element<3>
 public:
   using prop_encoded_array_element<3>::prop_encoded_array_element;
 
-  [[nodiscard]] constexpr ktl::optional<u64>
+  [[nodiscard]] constexpr ktl::optional<uint64_t>
   child_bus_address () const noexcept
   {
     return (*this)[0];
   }
 
-  [[nodiscard]] constexpr ktl::optional<u64>
+  [[nodiscard]] constexpr ktl::optional<uint64_t>
   parent_bus_address () const noexcept
   {
     return (*this)[1];
   }
 
-  [[nodiscard]] constexpr ktl::optional<u64>
+  [[nodiscard]] constexpr ktl::optional<uint64_t>
   length () const noexcept
   {
     return (*this)[2];
@@ -405,14 +403,14 @@ class ranges_property : public prop_encoded_array<ranges_property_element>
 {
 public:
   [[nodiscard]] static ktl::optional<ranges_property>
-  create (u32 num_address_cells, u32 num_size_cells,
-          u32 num_parent_address_cells, byte_view bytes);
+  create (uint32_t num_address_cells, uint32_t num_size_cells,
+          uint32_t num_parent_address_cells, byte_view bytes);
 
   [[nodiscard]] static ktl::optional<ranges_property>
   create (const property_decoder &decoder, byte_view bytes);
 
-  [[nodiscard]] constexpr ktl::optional<u64>
-  translate_child_address (u64 address) const
+  [[nodiscard]] constexpr ktl::optional<uint64_t>
+  translate_child_address (uint64_t address) const
   {
     // Empty `ranges` property denotes 1:1 identity mapping.
     if (size () == 0)
@@ -479,7 +477,7 @@ public:
   }
 
 private:
-  enum class status : u8
+  enum class status : uint8_t
   {
     OKAY,
     DISABLED,
@@ -536,8 +534,8 @@ public:
     return string_list<> (*str);
   }
 
-  [[nodiscard]] ktl::optional<u32> as_u32 () const;
-  [[nodiscard]] ktl::optional<u64> as_u64 () const;
+  [[nodiscard]] ktl::optional<uint32_t> as_u32 () const;
+  [[nodiscard]] ktl::optional<uint64_t> as_u64 () const;
 
   [[nodiscard]] constexpr ktl::optional<bool>
   as_bool () const noexcept
@@ -642,7 +640,7 @@ public:
   [[nodiscard]] constexpr iterator
   end () const noexcept
   {
-    return iterator (byte_view (m_property_block.end (), size_t{0}),
+    return iterator (byte_view (m_property_block.end (), size_t{ 0 }),
                      m_string_block);
   }
 
@@ -653,14 +651,14 @@ private:
 
 struct memory_reservation
 {
-  [[nodiscard]] constexpr u64
+  [[nodiscard]] constexpr uint64_t
   end () const noexcept
   {
     return start + size;
   }
 
-  u64 start;
-  u64 size;
+  uint64_t start;
+  uint64_t size;
 };
 
 class memory_reservations
@@ -798,12 +796,12 @@ public:
   find_and_decode_property (ktl::string_view name, Args &&...args) const
   {
     using return_value
-        = decltype ((ktl::declval<const property_value &> ().*ValueDecoder) (
-            ktl::forward<Args> (args)...));
+        = decltype ((ktl::declval<const property_value &> ()
+                     .*ValueDecoder) (ktl::forward<Args> (args)...));
     auto prop = find_property (name);
     if (!prop.has_value ())
       {
-        return return_value{ktl::nullopt};
+        return return_value{ ktl::nullopt };
       }
     auto *prop_val = &(*prop);
     return (prop_val->*ValueDecoder) (ktl::forward<Args> (args)...);
@@ -818,21 +816,21 @@ public:
     return m_properties;
   }
 
-  [[nodiscard]] constexpr ktl::optional<u32>
+  [[nodiscard]] constexpr ktl::optional<uint32_t>
   num_address_cells () const
   {
     return m_cached_properties.lookup (m_cached_properties.address,
                                        m_properties.end ());
   }
 
-  [[nodiscard]] constexpr ktl::optional<u32>
+  [[nodiscard]] constexpr ktl::optional<uint32_t>
   num_size_cells () const
   {
     return m_cached_properties.lookup (m_cached_properties.size,
                                        m_properties.end ());
   }
 
-  [[nodiscard]] constexpr ktl::optional<u32>
+  [[nodiscard]] constexpr ktl::optional<uint32_t>
   num_interrupt_cells () const
   {
     return m_cached_properties.lookup (m_cached_properties.interrupt,
@@ -853,7 +851,8 @@ public:
     return !s.has_value () || s->is_okay ();
   }
 
-  [[nodiscard]] ktl::optional<u64> translate_address (u64 address) const;
+  [[nodiscard]] ktl::optional<uint64_t>
+  translate_address (uint64_t address) const;
 
 private:
   struct cached_properties
@@ -912,9 +911,9 @@ private:
     }
 
     class properties::iterator next{};
-    ktl::optional<u32> address{};
-    ktl::optional<u32> size{};
-    ktl::optional<u32> interrupt{};
+    ktl::optional<uint32_t> address{};
+    ktl::optional<uint32_t> size{};
+    ktl::optional<uint32_t> interrupt{};
     ktl::optional<status_property> status{};
   };
 
@@ -926,22 +925,26 @@ private:
     ktl::array<ktl::optional<property_value>, sizeof...(PropertyNames)>
         result{};
     size_t count = 0;
-    auto try_populate = [&] (auto name, size_t index, const property &prop,
-                             bool &matched) {
-      if (!matched && !result[index].has_value () && prop.name == name)
-        {
-          matched = true;
-          result[index] = prop.value;
-          ++count;
-        }
-      return !matched;
-    };
+    auto try_populate
+        = [&] (auto name, size_t index, const property &prop, bool &matched)
+      {
+        if (!matched && !result[index].has_value () && prop.name == name)
+          {
+            matched = true;
+            result[index] = prop.value;
+            ++count;
+          }
+        return !matched;
+      };
 
-    visit ([&] (const property &prop) {
-      bool matched = false;
-      ktl::ignore = ((try_populate (property_names, Is, prop, matched)) && ...);
-      return count != sizeof...(PropertyNames);
-    });
+    visit (
+        [&] (const property &prop)
+          {
+            bool matched = false;
+            ktl::ignore
+                = ((try_populate (property_names, Is, prop, matched)) && ...);
+            return count != sizeof...(PropertyNames);
+          });
 
     return result;
   }
@@ -972,29 +975,31 @@ private:
 class devicetree
 {
 private:
-  template <typename ReturnType>
-  class node_visitor
+  template <typename ReturnType> class node_visitor
   {
   public:
     template <typename TypedCaller>
     explicit constexpr node_visitor (TypedCaller &callback)
-        : m_typed_callback ([] (void *ctx, const node_path &path,
-                                const property_decoder &decoder) -> ReturnType {
-            if constexpr (ktl::is_void_v<ReturnType>)
-              {
-                (*static_cast<TypedCaller *> (ctx)) (path, decoder);
-              }
-            else
-              {
-                return (*static_cast<TypedCaller *> (ctx)) (path, decoder);
-              }
-          }),
+        : m_typed_callback (
+              [] (void *ctx, const node_path &path,
+                  const property_decoder &decoder) -> ReturnType
+                {
+                  if constexpr (ktl::is_void_v<ReturnType>)
+                    {
+                      (*static_cast<TypedCaller *> (ctx)) (path, decoder);
+                    }
+                  else
+                    {
+                      return (*static_cast<TypedCaller *> (ctx)) (path,
+                                                                  decoder);
+                    }
+                }),
           m_callback (&callback)
     {
-      static_assert (ktl::is_invocable_r_v<ReturnType, TypedCaller,
-                                           const node_path &,
-                                           const property_decoder &>,
-                     "Invalid signature for devicetree node visitor");
+      static_assert (
+          ktl::is_invocable_r_v<ReturnType, TypedCaller, const node_path &,
+                                const property_decoder &>,
+          "Invalid signature for devicetree node visitor");
     }
 
     ReturnType
@@ -1004,8 +1009,8 @@ private:
     }
 
   private:
-    using callback_type = ReturnType (*) (void *, const node_path &,
-                                          const property_decoder &);
+    using callback_type
+        = ReturnType (*) (void *, const node_path &, const property_decoder &);
     callback_type m_typed_callback;
     void *m_callback;
   };
@@ -1018,8 +1023,8 @@ public:
   explicit devicetree (byte_view fdt);
   devicetree (const devicetree &) = default;
   explicit devicetree (ktl::span<const ktl::byte> fdt)
-      : devicetree (
-            byte_view (reinterpret_cast<const u8 *> (fdt.data ()), fdt.size ()))
+      : devicetree (byte_view (reinterpret_cast<const uint8_t *> (fdt.data ()),
+                               fdt.size ()))
   {
   }
 

@@ -25,7 +25,8 @@
 
 #include <inttypes.h>
 #include <ktl/span.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <lume/assert.h>
 
 namespace devicetree
@@ -33,44 +34,46 @@ namespace devicetree
 namespace internal
 {
 
-using byte_view = ktl::span<const u8>;
+using byte_view = ktl::span<const uint8_t>;
 
 struct read_big_endian_u32_result
 {
-  u32 value;
+  uint32_t value;
   byte_view tail;
 };
 
 [[nodiscard]] constexpr read_big_endian_u32_result
 read_big_endian_u32 (byte_view bytes)
 {
-  LX_ASSERT (bytes.size () >= sizeof (u32));
+  LX_ASSERT (bytes.size () >= sizeof (uint32_t));
   return {
-    (static_cast<u32> (bytes[0]) << 24) | (static_cast<u32> (bytes[1]) << 16)
-        | (static_cast<u32> (bytes[2]) << 8) | static_cast<u32> (bytes[3]),
-    bytes.subspan (sizeof (u32)),
+    (static_cast<uint32_t> (bytes[0]) << 24)
+        | (static_cast<uint32_t> (bytes[1]) << 16)
+        | (static_cast<uint32_t> (bytes[2]) << 8)
+        | static_cast<uint32_t> (bytes[3]),
+    bytes.subspan (sizeof (uint32_t)),
   };
 }
 
 template <size_t N>
-[[nodiscard]] constexpr u64
+[[nodiscard]] constexpr uint64_t
 parse_cells (byte_view bytes)
 {
   static_assert (N == 1 || N == 2, "Only 1 or 2 cells are supported");
-  const u64 higher = read_big_endian_u32 (bytes).value;
+  const uint64_t higher = read_big_endian_u32 (bytes).value;
   if constexpr (N == 1)
     {
       return higher;
     }
   else
     {
-      const u64 lower = read_big_endian_u32 (bytes.subspan (4)).value;
+      const uint64_t lower = read_big_endian_u32 (bytes.subspan (4)).value;
       return (higher << 32) | lower;
     }
 }
 
-[[nodiscard]] constexpr u64
-parse_cells (byte_view bytes, u32 num_cells)
+[[nodiscard]] constexpr uint64_t
+parse_cells (byte_view bytes, uint32_t num_cells)
 {
   switch (num_cells)
     {

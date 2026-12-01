@@ -22,7 +22,7 @@
 #ifndef KTL_NEW_H
 #define KTL_NEW_H
 
-#include <linux/types.h>
+#include <stddef.h>
 
 namespace ktl
 {

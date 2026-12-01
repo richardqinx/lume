@@ -28,7 +28,7 @@
 #include <ktl/memory.h>
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
-#include <linux/types.h>
+#include <stddef.h>
 
 namespace ktl
 {

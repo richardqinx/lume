@@ -4,7 +4,8 @@
 // Copyright 2005, Michael Noisternig
 // Copyright (c) 2008 Travis Geiselbrecht
 
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <libc/string.h>
 
 __attribute__((no_sanitize_address)) void *__unsanitized_memset(void *s, int c,
@@ -19,7 +20,7 @@ __attribute__((no_sanitize_address)) void *__unsanitized_memset(void *s, int c,
 		cc |= cc << 8;
 		cc |= cc << 16;
 		if (sizeof(size_t) == 8)
-			cc |= (size_t)((u64)cc << 32);
+			cc |= (size_t)((uint64_t)cc << 32);
 
 		/* Write to non-aligned memory byte-wise. */
 		for (; len > 0; len--)

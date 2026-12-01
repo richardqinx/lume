@@ -27,7 +27,8 @@
 
 #include <ktl/atomic.h>
 #include <ktl/utility.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <lume/assert.h>
 #include <lume/new.h>
 
@@ -267,7 +268,7 @@ public:
   T &
   initialize (Args &&...args)
   {
-    u32 expected = state_uninitialized;
+    uint32_t expected = state_uninitialized;
     const bool won = m_state.compare_exchange_strong (
         expected, state_initializing, ktl::memory_order_relaxed);
     LX_ASSERT_MSG (won, "lazy_init: duplicate initialization");
@@ -335,9 +336,9 @@ public:
   }
 
 private:
-  static constexpr u32 state_uninitialized = 0;
-  static constexpr u32 state_initializing = 1;
-  static constexpr u32 state_initialized = 2;
+  static constexpr uint32_t state_uninitialized = 0;
+  static constexpr uint32_t state_initializing = 1;
+  static constexpr uint32_t state_initialized = 2;
 
   void
   assert_initialized () const noexcept
@@ -359,7 +360,7 @@ private:
   };
 
   storage m_storage;
-  ktl::atomic<u32> m_state{state_uninitialized};
+  ktl::atomic<uint32_t> m_state{ state_uninitialized };
 };
 
 template <typename T, lazy_init_check Check>

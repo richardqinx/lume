@@ -22,7 +22,7 @@
 #ifndef KTL_TYPE_TRAITS_H
 #define KTL_TYPE_TRAITS_H
 
-#include <linux/types.h>
+#include <stddef.h>
 
 namespace ktl
 {

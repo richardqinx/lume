@@ -24,7 +24,7 @@
 
 #include <ktl/forward.h>
 #include <ktl/type_traits.h>
-#include <linux/types.h>
+#include <stddef.h>
 
 #if !defined(_GLIBCXX_MOVE_H) && !defined(_LIBCPP___UTILITY_MOVE_H)
 namespace std

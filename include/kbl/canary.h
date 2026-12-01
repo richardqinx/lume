@@ -25,7 +25,7 @@
 #define KBL_CANARY_H
 
 #include <inttypes.h>
-#include <linux/types.h>
+#include <stdint.h>
 #include <lume/assert.h>
 
 namespace kbl

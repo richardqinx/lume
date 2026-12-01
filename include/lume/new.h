@@ -26,7 +26,7 @@
 #ifndef LUME_NEW_H
 #define LUME_NEW_H
 
-#include <linux/types.h>
+#include <stddef.h>
 
 [[nodiscard]] inline void *
 operator new (size_t, void *ptr) noexcept

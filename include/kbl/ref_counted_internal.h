@@ -23,8 +23,9 @@
 #ifndef KBL_REF_COUNTED_INTERNAL_H
 #define KBL_REF_COUNTED_INTERNAL_H
 
+#include <stdint.h>
+
 #include <ktl/atomic.h>
-#include <linux/types.h>
 #include <lume/assert.h>
 
 namespace kbl
@@ -32,8 +33,7 @@ namespace kbl
 namespace detail
 {
 
-template <bool EnableAdoptionValidator>
-class ref_counted_base
+template <bool EnableAdoptionValidator> class ref_counted_base
 {
 protected:
   constexpr ref_counted_base () noexcept : m_ref_count (PRE_ADOPT_SENTINEL) {}
@@ -50,11 +50,11 @@ protected:
   void
   add_ref () const noexcept
   {
-    const s32 rc = m_ref_count.fetch_add (1, ktl::memory_order_relaxed);
+    const int32_t rc = m_ref_count.fetch_add (1, ktl::memory_order_relaxed);
     if constexpr (EnableAdoptionValidator)
       {
         LX_ASSERT_MSG (rc >= 1, "ref_count %d (0x%08x) < 1\n", rc,
-                       static_cast<u32> (rc));
+                       static_cast<uint32_t> (rc));
       }
   }
 
@@ -65,11 +65,11 @@ protected:
   [[nodiscard]] bool
   release () const noexcept
   {
-    const s32 rc = m_ref_count.fetch_sub (1, ktl::memory_order_release);
+    const int32_t rc = m_ref_count.fetch_sub (1, ktl::memory_order_release);
     if constexpr (EnableAdoptionValidator)
       {
         LX_ASSERT_MSG (rc >= 1, "ref_count %d (0x%08x) < 1\n", rc,
-                       static_cast<u32> (rc));
+                       static_cast<uint32_t> (rc));
       }
 
     if (rc == 1)
@@ -92,12 +92,12 @@ protected:
   {
     if constexpr (EnableAdoptionValidator)
       {
-        s32 expected = PRE_ADOPT_SENTINEL;
+        int32_t expected = PRE_ADOPT_SENTINEL;
         const bool ok = m_ref_count.compare_exchange_strong (
             expected, 1, ktl::memory_order_acq_rel, ktl::memory_order_acquire);
         LX_ASSERT_MSG (ok, "ref_count (0x%08x) != sentinel (0x%08x)\n",
-                       static_cast<u32> (expected),
-                       static_cast<u32> (PRE_ADOPT_SENTINEL));
+                       static_cast<uint32_t> (expected),
+                       static_cast<uint32_t> (PRE_ADOPT_SENTINEL));
       }
     else
       {
@@ -112,8 +112,9 @@ protected:
     return m_ref_count.load (ktl::memory_order_relaxed);
   }
 
-  static constexpr s32 PRE_ADOPT_SENTINEL = static_cast<s32> (0xC0000000U);
-  mutable ktl::atomic<s32> m_ref_count;
+  static constexpr int32_t PRE_ADOPT_SENTINEL
+      = static_cast<int32_t> (0xC0000000U);
+  mutable ktl::atomic<int32_t> m_ref_count;
 };
 
 } // namespace detail

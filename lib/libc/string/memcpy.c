@@ -2,7 +2,8 @@
 // Copyright 2016 The Fuchsia Authors
 // Copyright (c) 2008 Travis Geiselbrecht
 
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <libc/string.h>
 
 typedef uintptr_t word;

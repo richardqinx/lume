@@ -26,7 +26,8 @@
 #include <ktl/array.h>
 #include <ktl/bit.h>
 #include <ktl/optional.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <lume/assert.h>
 
 namespace kbl
@@ -40,8 +41,8 @@ class bit_set
   static constexpr size_t BITS_PER_WORD = 64;
   static constexpr size_t WORD_COUNT = div_round_up (N, BITS_PER_WORD);
   static constexpr size_t TAIL_BITS = N % BITS_PER_WORD;
-  static constexpr u64 LAST_WORD_MASK
-      = TAIL_BITS == 0 ? ~u64{0} : ((u64{1} << TAIL_BITS) - 1);
+  static constexpr uint64_t LAST_WORD_MASK
+      = TAIL_BITS == 0 ? ~uint64_t{ 0 } : ((uint64_t{ 1 } << TAIL_BITS) - 1);
 
 public:
   constexpr bit_set () noexcept = default;
@@ -82,7 +83,7 @@ public:
   constexpr void
   set_all () noexcept
   {
-    m_words.fill (~u64{0});
+    m_words.fill (~uint64_t{ 0 });
     m_words[WORD_COUNT - 1] &= LAST_WORD_MASK;
   }
 
@@ -117,7 +118,7 @@ public:
   {
     for (size_t i = 0; i + 1 < WORD_COUNT; ++i)
       {
-        if (m_words[i] != ~u64{0})
+        if (m_words[i] != ~uint64_t{ 0 })
           {
             return false;
           }
@@ -155,8 +156,9 @@ public:
   {
     for (size_t i = 0; i < WORD_COUNT; ++i)
       {
-        const u64 mask = (i + 1 == WORD_COUNT) ? LAST_WORD_MASK : ~u64{0};
-        const u64 inverted = (~m_words[i]) & mask;
+        const uint64_t mask
+            = (i + 1 == WORD_COUNT) ? LAST_WORD_MASK : ~uint64_t{ 0 };
+        const uint64_t inverted = (~m_words[i]) & mask;
         if (inverted != 0)
           {
             return i * BITS_PER_WORD
@@ -242,13 +244,13 @@ private:
     return bit / BITS_PER_WORD;
   }
 
-  static constexpr u64
+  static constexpr uint64_t
   bit_mask (size_t bit) noexcept
   {
-    return u64{1} << (bit % BITS_PER_WORD);
+    return uint64_t{ 1 } << (bit % BITS_PER_WORD);
   }
 
-  ktl::array<u64, WORD_COUNT> m_words{};
+  ktl::array<uint64_t, WORD_COUNT> m_words{};
 };
 
 } // namespace kbl

@@ -23,7 +23,8 @@
 #define KTL_BIT_H
 
 #include <ktl/type_traits.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace ktl
 {
@@ -226,17 +227,17 @@ byteswap (T value) noexcept
   else if constexpr (sizeof (T) == 2)
     {
       return static_cast<T> (
-          __builtin_bswap16 (static_cast<u16> (value)));
+          __builtin_bswap16 (static_cast<uint16_t> (value)));
     }
   else if constexpr (sizeof (T) == 4)
     {
       return static_cast<T> (
-          __builtin_bswap32 (static_cast<u32> (value)));
+          __builtin_bswap32 (static_cast<uint32_t> (value)));
     }
   else if constexpr (sizeof (T) == 8)
     {
       return static_cast<T> (
-          __builtin_bswap64 (static_cast<u64> (value)));
+          __builtin_bswap64 (static_cast<uint64_t> (value)));
     }
 }
 

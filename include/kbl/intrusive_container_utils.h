@@ -28,7 +28,8 @@
 #include <ktl/tuple.h>
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace kbl
 {
@@ -57,32 +58,32 @@ struct default_keyed_object_traits
 };
 
 // Compile-time options controlling intrusive node copy/move/removal semantics.
-enum class node_options : u64
+enum class node_options : uint64_t
 {
   NONE = 0,
-  ALLOW_COPY = (u64{1} << 0),
-  ALLOW_COPY_FROM_CONTAINER = (u64{1} << 1),
-  ALLOW_MOVE = (u64{1} << 2),
-  ALLOW_MOVE_FROM_CONTAINER = (u64{1} << 3),
-  ALLOW_COPY_MOVE = (u64{1} << 0) | (u64{1} << 2),
-  ALLOW_COPY_MOVE_FROM_CONTAINER = (u64{1} << 1) | (u64{1} << 3),
-  ALLOW_MULTI_CONTAINER_UPTR = (u64{1} << 4),
-  ALLOW_REMOVE_FROM_CONTAINER = (u64{1} << 5),
-  ALLOW_CLEAR_UNSAFE = (u64{1} << 6),
+  ALLOW_COPY = (uint64_t{ 1 } << 0),
+  ALLOW_COPY_FROM_CONTAINER = (uint64_t{ 1 } << 1),
+  ALLOW_MOVE = (uint64_t{ 1 } << 2),
+  ALLOW_MOVE_FROM_CONTAINER = (uint64_t{ 1 } << 3),
+  ALLOW_COPY_MOVE = (uint64_t{ 1 } << 0) | (uint64_t{ 1 } << 2),
+  ALLOW_COPY_MOVE_FROM_CONTAINER = (uint64_t{ 1 } << 1) | (uint64_t{ 1 } << 3),
+  ALLOW_MULTI_CONTAINER_UPTR = (uint64_t{ 1 } << 4),
+  ALLOW_REMOVE_FROM_CONTAINER = (uint64_t{ 1 } << 5),
+  ALLOW_CLEAR_UNSAFE = (uint64_t{ 1 } << 6),
   RESERVED_BITS = 0xF000000000000000ULL,
 };
 
 constexpr node_options
 operator| (node_options a, node_options b) noexcept
 {
-  return static_cast<node_options> (static_cast<u64> (a)
-                                    | static_cast<u64> (b));
+  return static_cast<node_options> (static_cast<uint64_t> (a)
+                                    | static_cast<uint64_t> (b));
 }
 
 constexpr bool
 operator& (node_options a, node_options b) noexcept
 {
-  return (static_cast<u64> (a) & static_cast<u64> (b)) != 0;
+  return (static_cast<uint64_t> (a) & static_cast<uint64_t> (b)) != 0;
 }
 
 struct default_object_tag
@@ -378,9 +379,9 @@ struct check_no_unique_address
   {
   };
   [[no_unique_address]] zero_sized m_zero;
-  u64 m_data;
+  uint64_t m_data;
 };
-static_assert (sizeof (check_no_unique_address) == sizeof (u64),
+static_assert (sizeof (check_no_unique_address) == sizeof (uint64_t),
                "[[no_unique_address]] is not eliminating empty-member size");
 
 template <size_order>

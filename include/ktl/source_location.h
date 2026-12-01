@@ -22,7 +22,7 @@
 #ifndef KTL_SOURCE_LOCATION_H
 #define KTL_SOURCE_LOCATION_H
 
-#include <linux/types.h>
+#include <stdint.h>
 
 namespace ktl
 {
@@ -30,8 +30,8 @@ namespace ktl
 class source_location
 {
 public:
-  using line_type = u32;
-  using column_type = u32;
+  using line_type = uint32_t;
+  using column_type = uint32_t;
 
 #if defined(__has_builtin) && __has_builtin(__builtin_COLUMN)
 #define KTL_DEFAULT_COLUMN __builtin_COLUMN ()

@@ -39,44 +39,44 @@ namespace devicetree
 namespace
 {
 
-constexpr u32 FDT_MAGIC = 0xd00dfeedU;
-constexpr u32 FDT_BEGIN_NODE = 0x00000001U;
-constexpr u32 FDT_END_NODE = 0x00000002U;
-constexpr u32 FDT_PROP = 0x00000003U;
-constexpr u32 FDT_NOP = 0x00000004U;
-constexpr u32 FDT_END = 0x00000009U;
+constexpr uint32_t FDT_MAGIC = 0xd00dfeedU;
+constexpr uint32_t FDT_BEGIN_NODE = 0x00000001U;
+constexpr uint32_t FDT_END_NODE = 0x00000002U;
+constexpr uint32_t FDT_PROP = 0x00000003U;
+constexpr uint32_t FDT_NOP = 0x00000004U;
+constexpr uint32_t FDT_END = 0x00000009U;
 
 struct fdt_header
 {
-  u32 magic;
-  u32 totalsize;
-  u32 off_dt_struct;
-  u32 off_dt_strings;
-  u32 off_mem_rsvmap;
-  u32 version;
-  u32 last_comp_version;
-  u32 boot_cpuid_phys;
-  u32 size_dt_strings;
-  u32 size_dt_struct;
+  uint32_t magic;
+  uint32_t totalsize;
+  uint32_t off_dt_struct;
+  uint32_t off_dt_strings;
+  uint32_t off_mem_rsvmap;
+  uint32_t version;
+  uint32_t last_comp_version;
+  uint32_t boot_cpuid_phys;
+  uint32_t size_dt_strings;
+  uint32_t size_dt_struct;
 };
 
 struct fdt_property
 {
-  u32 len;
-  u32 nameoff;
+  uint32_t len;
+  uint32_t nameoff;
 };
 
 inline size_t
 struct_block_align (size_t x) noexcept
 {
-  return kbl::align_up (x, sizeof (u32));
+  return kbl::align_up (x, sizeof (uint32_t));
 }
 
 using internal::read_big_endian_u32;
 
 struct read_big_endian_u64_result
 {
-  u64 value;
+  uint64_t value;
   byte_view tail;
 };
 
@@ -86,7 +86,7 @@ read_big_endian_u64 (byte_view bytes)
   const auto [high, tail] = read_big_endian_u32 (bytes);
   const auto [low, rest] = read_big_endian_u32 (tail);
   return {
-    (static_cast<u64> (high) << 32) | static_cast<u64> (low),
+    (static_cast<uint64_t> (high) << 32) | static_cast<uint64_t> (low),
     rest,
   };
 }
@@ -94,7 +94,7 @@ read_big_endian_u64 (byte_view bytes)
 struct property_block_contents
 {
   byte_view value;
-  u32 name_offset;
+  uint32_t name_offset;
   byte_view tail;
 };
 
@@ -102,32 +102,32 @@ property_block_contents
 read_property_block (byte_view bytes)
 {
   LX_ASSERT (bytes.size () >= sizeof (fdt_property));
-  const u32 prop_size
+  const uint32_t prop_size
       = read_big_endian_u32 (bytes.subspan (offsetof (fdt_property, len)))
             .value;
   const auto [name_offset, block_end]
       = read_big_endian_u32 (bytes.subspan (offsetof (fdt_property, nameoff)));
   const byte_view value = block_end.subspan (0, prop_size);
-  return {value, name_offset,
-          block_end.subspan (struct_block_align (prop_size))};
+  return { value, name_offset,
+           block_end.subspan (struct_block_align (prop_size)) };
 }
 
 } // namespace
 
-ktl::optional<u32>
+ktl::optional<uint32_t>
 property_value::as_u32 () const
 {
-  if (m_bytes.size () != sizeof (u32))
+  if (m_bytes.size () != sizeof (uint32_t))
     {
       return ktl::nullopt;
     }
   return read_big_endian_u32 (m_bytes).value;
 }
 
-ktl::optional<u64>
+ktl::optional<uint64_t>
 property_value::as_u64 () const
 {
-  if (m_bytes.size () != sizeof (u64))
+  if (m_bytes.size () != sizeof (uint64_t))
     {
       return ktl::nullopt;
     }
@@ -147,7 +147,7 @@ properties::iterator::operator* () const
   LX_ASSERT_MSG (name_end != ktl::string_view::npos,
                  "property name was not null-terminated");
 
-  return {name_and_tail.substr (0, name_end), value};
+  return { name_and_tail.substr (0, name_end), value };
 }
 
 properties::iterator &
@@ -209,19 +209,19 @@ property_decoder::resolve_path (ktl::string_view maybe_aliased_path) const
               return kbl::error (path_resolve_error::BAD_ALIAS);
             }
           return kbl::ok (resolved_path{
-            .prefix = *maybe_abs_path,
-            .suffix = suffix,
+              .prefix = *maybe_abs_path,
+              .suffix = suffix,
           });
         }
 
       return kbl::error (path_resolve_error::BAD_ALIAS);
     }
 
-  return kbl::ok (resolved_path{.prefix = maybe_aliased_path});
+  return kbl::ok (resolved_path{ .prefix = maybe_aliased_path });
 }
 
-ktl::optional<u64>
-property_decoder::translate_address (u64 address) const
+ktl::optional<uint64_t>
+property_decoder::translate_address (uint64_t address) const
 {
   if (parent () == nullptr)
     {
@@ -250,7 +250,7 @@ property_decoder::translate_address (u64 address) const
 }
 
 ktl::optional<reg_property>
-reg_property::create (u32 num_address_cells, u32 num_size_cells,
+reg_property::create (uint32_t num_address_cells, uint32_t num_size_cells,
                       byte_view bytes)
 {
   if (num_address_cells > 2 || num_size_cells > 2)
@@ -258,7 +258,8 @@ reg_property::create (u32 num_address_cells, u32 num_size_cells,
       return ktl::nullopt;
     }
   const size_t entry_bytes
-      = sizeof (u32) * static_cast<size_t> (num_address_cells + num_size_cells);
+      = sizeof (uint32_t)
+        * static_cast<size_t> (num_address_cells + num_size_cells);
   if (entry_bytes == 0 || (bytes.size () % entry_bytes) != 0)
     {
       return ktl::nullopt;
@@ -280,8 +281,8 @@ reg_property::create (const property_decoder &decoder, byte_view bytes)
 }
 
 ktl::optional<ranges_property>
-ranges_property::create (u32 num_address_cells, u32 num_size_cells,
-                         u32 num_parent_address_cells, byte_view bytes)
+ranges_property::create (uint32_t num_address_cells, uint32_t num_size_cells,
+                         uint32_t num_parent_address_cells, byte_view bytes)
 {
   if (num_address_cells > 2 || num_size_cells > 2
       || num_parent_address_cells > 2)
@@ -289,7 +290,7 @@ ranges_property::create (u32 num_address_cells, u32 num_size_cells,
       return ktl::nullopt;
     }
   const size_t entry_bytes
-      = sizeof (u32)
+      = sizeof (uint32_t)
         * static_cast<size_t> (num_address_cells + num_size_cells
                                + num_parent_address_cells);
   if (entry_bytes == 0 || (bytes.size () % entry_bytes) != 0)
@@ -319,52 +320,54 @@ devicetree::devicetree (byte_view blob)
 {
   LX_ASSERT (read_big_endian_u32 (blob).value == FDT_MAGIC);
 
-  const u32 size
+  const uint32_t size
       = read_big_endian_u32 (blob.subspan (offsetof (fdt_header, totalsize)))
             .value;
   LX_ASSERT (size <= blob.size ());
   const byte_view fdt (blob.data (), size);
 
-  const u32 struct_block_offset
-      = read_big_endian_u32 (fdt.subspan (offsetof (fdt_header, off_dt_struct)))
+  const uint32_t struct_block_offset
+      = read_big_endian_u32 (
+            fdt.subspan (offsetof (fdt_header, off_dt_struct)))
             .value;
-  const u32 struct_block_size
+  const uint32_t struct_block_size
       = read_big_endian_u32 (
             fdt.subspan (offsetof (fdt_header, size_dt_struct)))
             .value;
   LX_ASSERT (struct_block_offset < fdt.size ());
   LX_ASSERT (fdt.size () - struct_block_offset >= struct_block_size);
 
-  const u8 *struct_block_base = fdt.data () + struct_block_offset;
+  const uint8_t *struct_block_base = fdt.data () + struct_block_offset;
   const byte_view struct_block (struct_block_base, struct_block_size);
-  LX_ASSERT (struct_block_size >= sizeof (u32));
+  LX_ASSERT (struct_block_size >= sizeof (uint32_t));
   LX_ASSERT (read_big_endian_u32 (
-                 struct_block.subspan (struct_block_size - sizeof (u32)))
+                 struct_block.subspan (struct_block_size - sizeof (uint32_t)))
                  .value
              == FDT_END);
 
-  const u32 string_block_offset
+  const uint32_t string_block_offset
       = read_big_endian_u32 (
             fdt.subspan (offsetof (fdt_header, off_dt_strings)))
             .value;
-  const u32 string_block_size
+  const uint32_t string_block_size
       = read_big_endian_u32 (
             fdt.subspan (offsetof (fdt_header, size_dt_strings)))
             .value;
   LX_ASSERT (string_block_offset <= fdt.size ());
   LX_ASSERT (fdt.size () - string_block_offset >= string_block_size);
 
-  const u8 *string_block_base = fdt.data () + string_block_offset;
+  const uint8_t *string_block_base = fdt.data () + string_block_offset;
   const ktl::string_view string_block (
       reinterpret_cast<const char *> (string_block_base), string_block_size);
 
-  const u32 mem_rsvmap_offset
+  const uint32_t mem_rsvmap_offset
       = read_big_endian_u32 (
             fdt.subspan (offsetof (fdt_header, off_mem_rsvmap)))
             .value;
   LX_ASSERT (mem_rsvmap_offset <= fdt.size ());
-  const u8 *mem_rsvmap_base = fdt.data () + mem_rsvmap_offset;
-  const byte_view mem_rsvmap (mem_rsvmap_base, fdt.size () - mem_rsvmap_offset);
+  const uint8_t *mem_rsvmap_base = fdt.data () + mem_rsvmap_offset;
+  const byte_view mem_rsvmap (mem_rsvmap_base,
+                              fdt.size () - mem_rsvmap_offset);
 
   m_fdt = fdt;
   m_struct_block = struct_block;
@@ -393,9 +396,9 @@ devicetree::walk_tree (pre_order_node_visitor pre_order_visitor,
         case FDT_NOP:
           break;
         case FDT_BEGIN_NODE:
-          unprocessed = walk_subtree (unprocessed, &path, nullptr,
-                                      pre_order_visitor, post_order_visitor,
-                                      true);
+          unprocessed
+              = walk_subtree (unprocessed, &path, nullptr, pre_order_visitor,
+                              post_order_visitor, true);
           break;
         case FDT_END:
           return;
@@ -414,7 +417,8 @@ devicetree::walk_subtree (byte_view subtree, node_path *path,
 {
   byte_view unprocessed = subtree;
 
-  const auto name_end = ktl::find (unprocessed.begin (), unprocessed.end (), 0);
+  const auto name_end
+      = ktl::find (unprocessed.begin (), unprocessed.end (), 0);
   LX_ASSERT_MSG (name_end != unprocessed.end (), "unterminated node name");
   const size_t name_len
       = static_cast<size_t> (ktl::distance (unprocessed.begin (), name_end));
@@ -494,9 +498,9 @@ devicetree::walk_subtree (byte_view subtree, node_path *path,
         case FDT_NOP:
           continue;
         case FDT_BEGIN_NODE:
-          unprocessed = walk_subtree (unprocessed, path, &decoder,
-                                      pre_order_visitor, post_order_visitor,
-                                      visit);
+          unprocessed
+              = walk_subtree (unprocessed, path, &decoder, pre_order_visitor,
+                              post_order_visitor, visit);
           continue;
         case FDT_END_NODE:
           break;
@@ -523,7 +527,7 @@ memory_reservations::begin () const
   return it;
 }
 
-using raw_rsvmap_entry = ktl::array<u64, 2>;
+using raw_rsvmap_entry = ktl::array<uint64_t, 2>;
 
 void
 memory_reservations::iterator::normalize ()
@@ -551,7 +555,7 @@ memory_reservations::iterator::operator* () const
   const auto [start, tail] = read_big_endian_u64 (m_mem_rsvmap);
   const auto [size, rest] = read_big_endian_u64 (tail);
   (void)rest;
-  return {start, size};
+  return { start, size };
 }
 
 ktl::optional<status_property>

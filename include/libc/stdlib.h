@@ -21,7 +21,7 @@
 #ifndef LIBC_STDLIB_H
 #define LIBC_STDLIB_H
 
-#include <linux/types.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C"
@@ -34,7 +34,7 @@ void abort(void) __attribute__((__noreturn__));
 
 int rand(void);
 void srand(unsigned int seed);
-int rand_r(u64 *seed);
+int rand_r(uint64_t *seed);
 
 long strtol(const char *nptr, char **endptr, int base);
 unsigned long strtoul(const char *nptr, char **endptr, int base);

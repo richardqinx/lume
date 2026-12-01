@@ -25,7 +25,8 @@
 
 #include <kbl/ref_ptr.h>
 #include <ktl/unique_ptr.h>
-#include <linux/types.h>
+#include <stddef.h>
+#include <stdint.h>
 
 namespace kbl
 {

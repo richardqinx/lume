@@ -27,7 +27,7 @@
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
 #include <lume/assert.h>
-#include <lume/new.h>
+#include <ktl/new.h>
 
 namespace kbl
 {

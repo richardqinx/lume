@@ -27,7 +27,7 @@
 #include <ktl/byte.h>
 #include <ktl/type_traits.h>
 #include <ktl/utility.h>
-#include <lume/new.h>
+#include <ktl/new.h>
 
 namespace kbl
 {

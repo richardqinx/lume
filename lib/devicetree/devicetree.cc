@@ -32,7 +32,7 @@
 #include <ktl/optional.h>
 #include <ktl/string_view.h>
 #include <lume/assert.h>
-#include <lume/new.h>
+#include <ktl/new.h>
 
 namespace devicetree
 {

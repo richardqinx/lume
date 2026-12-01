@@ -30,7 +30,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <lume/assert.h>
-#include <lume/new.h>
+#include <ktl/new.h>
 
 namespace kbl
 {

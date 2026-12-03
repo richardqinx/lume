@@ -3,5 +3,4 @@
 # Makefile for Lume core kernel subsystems.
 #
 
-obj-y += cpu.o
 obj-y += panic.o

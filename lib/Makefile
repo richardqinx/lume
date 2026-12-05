@@ -3,5 +3,8 @@
 # Makefile for Lume core kernel library routines.
 #
 
+obj-y += acpi_lite/
 obj-y += devicetree/
+obj-y += hwreg/
 obj-y += libc/
+obj-y += pretty/

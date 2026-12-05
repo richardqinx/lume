@@ -4,6 +4,7 @@
 #
 
 obj-y += acpi_lite/
+obj-y += affine/
 obj-y += devicetree/
 obj-y += hwreg/
 obj-y += libc/

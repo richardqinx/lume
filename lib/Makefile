@@ -5,6 +5,7 @@
 
 obj-y += acpi_lite/
 obj-y += affine/
+obj-y += arch/
 obj-y += devicetree/
 obj-y += explicit-memory/
 obj-y += hwreg/

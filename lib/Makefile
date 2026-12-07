@@ -11,3 +11,4 @@ obj-y += explicit-memory/
 obj-y += hwreg/
 obj-y += libc/
 obj-y += pretty/
+obj-y += uart/

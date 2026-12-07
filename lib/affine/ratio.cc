@@ -20,7 +20,7 @@
  */
 // Implementation of 32-bit rational reduction, product, and int64_t scaling.
 
-#include <affine/ratio.h>
+#include <lib/affine/ratio.h>
 #include <ktl/limits.h>
 #include <ktl/utility.h>
 #include <lume/assert.h>

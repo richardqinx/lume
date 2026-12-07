@@ -20,7 +20,7 @@
  */
 // Implementation of non-elidable mandatory_memcpy and mandatory_memset.
 
-#include <explicit-memory/bytes.h>
+#include <lib/explicit-memory/bytes.h>
 
 void *
 mandatory_memcpy (void *dst, const void *src, size_t n)

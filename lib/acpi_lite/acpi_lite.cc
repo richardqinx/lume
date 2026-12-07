@@ -20,10 +20,10 @@
  */
 // Static ACPI RSDP/RSDT/XSDT parser implementation.
 
-#include <acpi_lite/acpi_lite.h>
+#include <lib/acpi_lite/acpi_lite.h>
 #include <inttypes.h>
 #include <lume/assert.h>
-#include <pretty/hexdump.h>
+#include <lib/pretty/hexdump.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

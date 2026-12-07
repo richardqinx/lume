@@ -20,7 +20,7 @@
 // NodePath comparison logic for devicetree.
 // Adapted from Zircon's lib/devicetree/devicetree-node-path.cc.
 
-#include <devicetree/devicetree.h>
+#include <lib/devicetree/devicetree.h>
 #include <ktl/string_view.h>
 #include <ktl/utility.h>
 #include <lume/assert.h>

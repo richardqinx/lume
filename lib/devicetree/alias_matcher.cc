@@ -20,9 +20,9 @@
 // Built-in /aliases matcher for devicetree::match().
 // Adapted from Zircon's lib/devicetree/alias-matcher.cc.
 
-#include <devicetree/devicetree.h>
-#include <devicetree/internal/matcher.h>
-#include <devicetree/matcher.h>
+#include <lib/devicetree/devicetree.h>
+#include <lib/devicetree/internal/matcher.h>
+#include <lib/devicetree/matcher.h>
 #include <ktl/string_view.h>
 #include <stdio.h>
 

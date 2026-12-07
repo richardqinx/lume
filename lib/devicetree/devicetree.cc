@@ -20,8 +20,8 @@
 // Flattened Devicetree (DTB/FDT) parser and property decoder implementation.
 // Adapted from Zircon's lib/devicetree/devicetree.cc.
 
-#include <devicetree/devicetree.h>
-#include <devicetree/internal/devicetree.h>
+#include <lib/devicetree/devicetree.h>
+#include <lib/devicetree/internal/devicetree.h>
 #include <inttypes.h>
 #include <kbl/align.h>
 #include <kbl/result.h>

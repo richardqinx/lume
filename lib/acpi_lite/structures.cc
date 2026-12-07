@@ -20,7 +20,7 @@
  */
 // Helper methods for static ACPI table structures.
 
-#include <acpi_lite/structures.h>
+#include <lib/acpi_lite/structures.h>
 #include <stdint.h>
 #include <string.h>
 

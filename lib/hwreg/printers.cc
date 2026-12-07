@@ -20,7 +20,7 @@
  */
 // Register field printer routines for hwreg.
 
-#include <hwreg/internal.h>
+#include <lib/hwreg/internal.h>
 #include <stdio.h>
 
 namespace hwreg

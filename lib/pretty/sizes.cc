@@ -22,8 +22,8 @@
 
 #include <ctype.h>
 #include <lume/assert.h>
-#include <pretty/cpp/sizes.h>
-#include <pretty/sizes.h>
+#include <lib/pretty/cpp/sizes.h>
+#include <lib/pretty/sizes.h>
 #include <stdint.h>
 #include <stdio.h>
 

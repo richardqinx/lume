@@ -20,9 +20,9 @@
  */
 // ACPI MADT Local APIC, I/O APIC, and ISA interrupt override parser.
 
-#include <acpi_lite/acpi_lite.h>
-#include <acpi_lite/apic.h>
-#include <acpi_lite/structures.h>
+#include <lib/acpi_lite/acpi_lite.h>
+#include <lib/acpi_lite/apic.h>
+#include <lib/acpi_lite/structures.h>
 #include <lume/status.h>
 
 #include "binary_reader.h"

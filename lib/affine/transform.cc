@@ -20,7 +20,7 @@
  */
 // Implementation of affine::transform composition.
 
-#include <affine/transform.h>
+#include <lib/affine/transform.h>
 
 namespace affine
 {

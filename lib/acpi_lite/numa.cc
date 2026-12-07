@@ -20,9 +20,9 @@
  */
 // ACPI SRAT NUMA domain and CPU affinity parser.
 
-#include <acpi_lite/acpi_lite.h>
-#include <acpi_lite/numa.h>
-#include <acpi_lite/structures.h>
+#include <lib/acpi_lite/acpi_lite.h>
+#include <lib/acpi_lite/numa.h>
+#include <lib/acpi_lite/structures.h>
 #include <lume/status.h>
 #include <stddef.h>
 #include <stdint.h>

@@ -24,7 +24,7 @@
 #include <inttypes.h>
 #include <kbl/align.h>
 #include <ktl/algorithm.h>
-#include <pretty/hexdump.h>
+#include <lib/pretty/hexdump.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>

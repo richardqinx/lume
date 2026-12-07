@@ -20,9 +20,9 @@
  */
 // ACPI DBG2 debug serial port parser implementation.
 
-#include <acpi_lite/acpi_lite.h>
-#include <acpi_lite/debug_port.h>
-#include <acpi_lite/structures.h>
+#include <lib/acpi_lite/acpi_lite.h>
+#include <lib/acpi_lite/debug_port.h>
+#include <lib/acpi_lite/structures.h>
 #include <lume/result.h>
 #include <stddef.h>
 #include <stdint.h>

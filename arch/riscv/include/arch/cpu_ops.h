@@ -92,6 +92,16 @@ arch_cur_cpu_id_raw () noexcept
   return id;
 }
 
+[[nodiscard]] inline task_struct *
+arch_cur_task () noexcept
+{
+  task_struct *task = nullptr;
+  __asm__ __volatile__ ("ld %0, %1(tp)"
+                        : "=r"(task)
+                        : "i"(offsetof (cpu_local, current_task)));
+  return task;
+}
+
 inline void
 arch_pause () noexcept
 {

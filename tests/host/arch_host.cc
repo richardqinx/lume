@@ -208,6 +208,14 @@ arch_cur_cpu_id_raw () noexcept
   return (t_host_cpu != nullptr) ? t_host_cpu->cpu_id : CPU_ID_INVALID;
 }
 
+task_struct *
+arch_cur_task () noexcept
+{
+  return (t_host_cpu != nullptr)
+             ? t_host_cpu->current_task.load (ktl::memory_order_relaxed)
+             : nullptr;
+}
+
 void
 arch_pause () noexcept
 {

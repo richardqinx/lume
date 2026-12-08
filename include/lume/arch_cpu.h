@@ -53,6 +53,7 @@ void arch_set_cur_cpu (cpu_local *cpu) noexcept;
 // Single-instruction / TLS local reads safe even in preemptible THREAD mode.
 [[nodiscard]] uint32_t arch_cur_irq_depth () noexcept;
 [[nodiscard]] cpu_id_t arch_cur_cpu_id_raw () noexcept;
+[[nodiscard]] task_struct *arch_cur_task () noexcept;
 
 // Spin-wait hint, full local TLB invalidation (all ASIDs/PCIDs + global),
 // instruction-cache sync, cross-CPU IPI, context switch (returning the actual

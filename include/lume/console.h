@@ -1,0 +1,113 @@
+/*
+ * Lume Kernel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Richard Qin
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ */
+// Kernel output console backend registry and panic output routing.
+
+#ifndef LUME_CONSOLE_H
+#define LUME_CONSOLE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <kbl/enum_bits.h>
+#include <ktl/string_view.h>
+#include <lume/klog.h>
+#include <lume/status.h>
+
+#ifndef CONFIG_CONSOLE_MAX_BACKENDS
+#define CONFIG_CONSOLE_MAX_BACKENDS 8
+#endif
+
+inline constexpr size_t CONSOLE_MAX_BACKENDS = CONFIG_CONSOLE_MAX_BACKENDS;
+static_assert (CONSOLE_MAX_BACKENDS >= 1 && CONSOLE_MAX_BACKENDS <= 32);
+
+enum class console_flags : uint32_t
+{
+  NONE = 0,
+  PRIMARY = 1u << 0,
+  EARLY = 1u << 1,
+  REPLAY_BOOT = 1u << 2,
+  ENABLED = 1u << 3,
+};
+KBL_ENABLE_ENUM_BITS (console_flags)
+
+// Output-only kernel console backend (e.g. OpenSBI early console, lib/uart
+// driver, framebuffer, or debugcon).  Registered into a fixed atomic slot
+// table so panic output can traverse active backends lock-free.
+//
+// `name`, `flags`, `min_level`, `ctx`, `write`, and `write_panic` are
+// immutable while the backend is registered so lock-free panic traversal has
+// no data races.
+struct console_backend
+{
+  const char *name = nullptr;
+  console_flags flags = console_flags::NONE;
+  log_level min_level = log_level::DEBUG;
+
+  // Per-backend O(1) klog read cursor and lap-drop counter (owned by
+  // early_console_lock in EARLY_SYNC mode, or console_io_mutex in
+  // ASYNC_DUMPER mode).
+  klog_cursor cursor{};
+  uint64_t dropped_count = 0;
+
+  void *ctx = nullptr;
+
+  // Normal-mode output called by klog-dumper or early sync flush (NEVER called
+  // while holding klog_lock).
+  void (*write) (void *ctx, ktl::string_view text) noexcept = nullptr;
+
+  // Panic-mode output called by the owning panic CPU with local IRQs disabled
+  // after stop-other-CPUs.  Must not sleep or block on locks (e.g. lib/uart
+  // write<null_lock_policy> with blocking::NO).
+  void (*write_panic) (void *ctx, ktl::string_view text) noexcept = nullptr;
+};
+
+// Registers a console backend.  If REPLAY_BOOT is set, starts cursor at {0, 0}
+// to replay buffered boot logs; otherwise starts at klog_head_cursor ().
+// Returns LX_ERR_INVALID_ARGS, LX_ERR_ALREADY_EXISTS, or LX_ERR_NO_RESOURCES
+// on error.
+[[nodiscard]] lx_status_t console_register (console_backend *be) noexcept;
+
+// Replaces an EARLY backend with a real driver sharing the same physical line,
+// inheriting `old_early->cursor` and `dropped_count` so boot logs are neither
+// lost nor duplicated.  Valid in both EARLY_SYNC and ASYNC_DUMPER modes.
+// Returns LX_ERR_INVALID_ARGS, LX_ERR_NOT_FOUND, or LX_ERR_ALREADY_EXISTS on
+// error.
+[[nodiscard]] lx_status_t
+console_replace_early (console_backend *old_early,
+                       console_backend *new_be) noexcept;
+
+// Removes a console backend.  Returns only after any in-flight normal write ()
+// on `be` has completed.
+void console_unregister (console_backend *be) noexcept;
+
+// Synchronously drains klog to all registered backends in EARLY_SYNC mode
+// (before klog_start_dumper ()).  Uses try_lock on early_console_lock so
+// nested IRQ/SMP writes never deadlock or race on backend cursors.
+void console_flush_early_sync () noexcept;
+
+// Lock-free panic output across all active backends providing write_panic ().
+void console_write_panic (ktl::string_view text) noexcept;
+
+// Lock-free snapshot of the cursor to resume from during klog_panic_flush ()
+// (prefers the active PRIMARY backend, falling back to the first active
+// backend with write_panic ()).
+[[nodiscard]] klog_cursor console_panic_flush_cursor () noexcept;
+
+#endif // LUME_CONSOLE_H

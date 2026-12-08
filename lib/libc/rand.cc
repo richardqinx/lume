@@ -26,20 +26,20 @@
 namespace
 {
 
-constexpr uint64_t prng_multiplier = 6364136223846793005ULL;
-constexpr uint64_t prng_increment = 1;
-constexpr int rand_shift = 33;
+constexpr uint64_t PRNG_MULTIPLIER = 6364136223846793005ULL;
+constexpr uint64_t PRNG_INCREMENT = 1;
+constexpr int RAND_SHIFT = 33;
 
 uint64_t
 next_prng (uint64_t state)
 {
-  return prng_multiplier * state + prng_increment;
+  return PRNG_MULTIPLIER * state + PRNG_INCREMENT;
 }
 
 int
 prng_result (uint64_t state)
 {
-  return static_cast<int> (state >> rand_shift);
+  return static_cast<int> (state >> RAND_SHIFT);
 }
 
 constinit ktl::atomic<uint64_t> prng_state{ 0 };

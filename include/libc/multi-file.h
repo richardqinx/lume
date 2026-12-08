@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Copyright 2022 The Fuchsia Authors
 //
 // Use of this source code is governed by a MIT-style
@@ -9,46 +10,61 @@
 
 #ifdef __cplusplus
 
-#include <libc/stdio.h>
-
 #include <ktl/array.h>
 #include <ktl/string_view.h>
-#include <ktl/type_traits.h>
-#include <ktl/utility.h>
+#include <libc/stdio.h>
 
-// MultiFile broadcasts Write calls across multiple FILE* pointers.  Each
-// pointer is ignored if it's null.  MultiFile::Write always returns success,
-// ignoring any failures or short writes from the underlying FILE objects.
-template <size_t N>
-class MultiFile : public FILE {
- public:
-  using FileArray = ktl::array<FILE*, N>;
+// multi_file broadcasts write calls across multiple FILE* pointers.  Null
+// entries are ignored.  multi_file::write always returns `str.size ()`.
+template <size_t N> class multi_file : public FILE
+{
+public:
+  using file_array = ktl::array<FILE *, N>;
 
-  constexpr MultiFile() : FILE{this} {}
+  constexpr multi_file () noexcept : FILE{ this } {}
 
-  constexpr explicit MultiFile(const FileArray& files) : FILE{this}, files_(files) {}
-
-  constexpr MultiFile(const MultiFile& other) : MultiFile(other.files_) {}
-
-  FileArray& files() { return files_; }
-  const FileArray& files() const { return files_; }
-
-  int Write(ktl::string_view str) {
-    for (FILE* file : files_) {
-      if (file) {
-        file->Write(str);
-      }
-    }
-    return static_cast<int>(str.size());
+  constexpr explicit multi_file (const file_array &files) noexcept
+      : FILE{ this }, m_files (files)
+  {
   }
 
- private:
-  FileArray files_ = {};
+  constexpr multi_file (const multi_file &other) noexcept
+      : multi_file (other.m_files)
+  {
+  }
+
+  file_array &
+  files () noexcept
+  {
+    return m_files;
+  }
+
+  const file_array &
+  files () const noexcept
+  {
+    return m_files;
+  }
+
+  int
+  write (ktl::string_view str)
+  {
+    for (FILE *file : m_files)
+      {
+        if (file != nullptr)
+          {
+            file->write (str);
+          }
+      }
+    return static_cast<int> (str.size ());
+  }
+
+private:
+  file_array m_files{};
 };
 
 template <size_t N>
-MultiFile(const ktl::array<FILE*, N>&) -> MultiFile<N>;
+multi_file (const ktl::array<FILE *, N> &) -> multi_file<N>;
 
-#endif  // __cplusplus
+#endif // __cplusplus
 
-#endif  // LIBC_MULTI_FILE_H
+#endif // LIBC_MULTI_FILE_H

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Copyright 2021 The Fuchsia Authors
 // Copyright (c) 2008 Travis Geiselbrecht
 //
@@ -7,21 +8,27 @@
 
 #include <libc/string-file.h>
 
-#include <ktl/algorithm.h>
 #include <ktl/string_view.h>
 
-int StringFile::Write(ktl::string_view str) {
-  // Last element is reserved for '\0' character.
-  if (!buffer_.empty()) {
-    offset_ += str.copy(buffer_.data() + offset_, buffer_.size() - offset_ - 1);
-  }
-  return static_cast<int>(str.size());
+int
+string_file::write (ktl::string_view str)
+{
+  // Last element is reserved for the NUL terminator.
+  if (!m_buffer.empty ())
+    {
+      m_offset += str.copy (m_buffer.data () + m_offset,
+                            m_buffer.size () - m_offset - 1);
+    }
+  return static_cast<int> (str.size ());
 }
 
-ktl::span<char> StringFile::take() && {
-  if (!buffer_.empty()) {
-    buffer_[offset_] = '\0';
-    return buffer_.subspan(0, offset_ + 1);
-  }
+ktl::span<char>
+string_file::take () &&
+{
+  if (!m_buffer.empty ())
+    {
+      m_buffer[m_offset] = '\0';
+      return m_buffer.subspan (0, m_offset + 1);
+    }
   return {};
 }

@@ -97,10 +97,11 @@ template <template <class... Drivers> class Template, typename... Args>
 using with_all_drivers
     = Template<Args..., null::driver, ns8250::mmio32_driver,
                ns8250::mmio8_driver, ns8250::pxa_driver, dw8250::driver,
-#if defined(__aarch64__) || defined(UART_ALL_DRIVERS)
+#if defined(__aarch64__) || (defined(UART_ALL_DRIVERS) && UART_ALL_DRIVERS)
                pl011::driver,
 #endif
-#if defined(__x86_64__) || defined(__i386__) || defined(UART_ALL_DRIVERS)
+#if defined(__x86_64__) || defined(__i386__)                                  \
+    || (defined(UART_ALL_DRIVERS) && UART_ALL_DRIVERS)
                ns8250::pio_driver,
 #endif
                internal::dummy_driver>;

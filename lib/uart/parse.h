@@ -67,7 +67,7 @@ parse_ints (ktl::string_view str, Uint *...args)
             {
               base = 8;
             }
-          while (str[0] == '0' && str.size () > 1)
+          while (str.size () > 1 && str[0] == '0')
             {
               str.remove_prefix (1);
             }
@@ -78,7 +78,7 @@ parse_ints (ktl::string_view str, Uint *...args)
         {
           end = str.size ();
         }
-      else if (end == 0)
+      if (end == 0)
         {
           return 0;
         }

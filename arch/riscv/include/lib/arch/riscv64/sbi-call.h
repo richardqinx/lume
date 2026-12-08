@@ -309,6 +309,30 @@ hart_suspend (hart_id hart_id, uintptr_t resume_addr, uint64_t opaque)
       hart_id, resume_addr, opaque);
 }
 
+// Debug Console Extension calls
+
+inline riscv_sbi_ret
+debug_console_write (uintptr_t num_bytes, uintptr_t base_addr_lo,
+                     uintptr_t base_addr_hi)
+{
+  return sbi_call<riscv_sbi_eid::DBCN, riscv_sbi_dbcn::WRITE> (
+      num_bytes, base_addr_lo, base_addr_hi);
+}
+
+inline riscv_sbi_ret
+debug_console_read (uintptr_t num_bytes, uintptr_t base_addr_lo,
+                    uintptr_t base_addr_hi)
+{
+  return sbi_call<riscv_sbi_eid::DBCN, riscv_sbi_dbcn::READ> (
+      num_bytes, base_addr_lo, base_addr_hi);
+}
+
+inline riscv_sbi_ret
+debug_console_write_byte (uint8_t byte)
+{
+  return sbi_call<riscv_sbi_eid::DBCN, riscv_sbi_dbcn::WRITE_BYTE> (byte);
+}
+
 } // namespace riscv_sbi
 
 } // namespace arch

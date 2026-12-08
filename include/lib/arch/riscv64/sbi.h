@@ -171,6 +171,14 @@ enum class riscv_sbi_reset_reason : uint32_t
   LAST_VENDOR = 0xffffffff,
 };
 
+// Debug Console Extension (riscv_sbi_eid::DBCN) FIDs
+enum class riscv_sbi_dbcn : uint32_t
+{
+  WRITE = 0,
+  READ = 1,
+  WRITE_BYTE = 2,
+};
+
 using hart_id = uint64_t;
 using hart_mask = uintptr_t;
 using hart_mask_base = uintptr_t;

@@ -33,8 +33,7 @@
 namespace kbl
 {
 
-template <size_t N>
-class bit_set
+template <size_t N> class bit_set
 {
   static_assert (N > 0, "kbl::bit_set<N> requires N > 0");
 
@@ -51,6 +50,30 @@ public:
   size () noexcept
   {
     return N;
+  }
+
+  [[nodiscard]] static constexpr size_t
+  word_count () noexcept
+  {
+    return WORD_COUNT;
+  }
+
+  [[nodiscard]] constexpr uint64_t
+  word (size_t idx) const noexcept
+  {
+    LX_DEBUG_ASSERT (idx < WORD_COUNT);
+    return m_words[idx];
+  }
+
+  constexpr void
+  set_word (size_t idx, uint64_t val) noexcept
+  {
+    LX_DEBUG_ASSERT (idx < WORD_COUNT);
+    if (idx + 1 == WORD_COUNT)
+      {
+        val &= LAST_WORD_MASK;
+      }
+    m_words[idx] = val;
   }
 
   constexpr void
@@ -199,7 +222,7 @@ public:
   }
 
   [[nodiscard]] constexpr bit_set
-  operator~ () const noexcept
+  operator~() const noexcept
   {
     bit_set out;
     for (size_t i = 0; i < WORD_COUNT; ++i)

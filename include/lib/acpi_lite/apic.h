@@ -51,6 +51,20 @@ lx_status_t enumerate_io_apic_isa_overrides (
     const kbl::inline_function<
         lx_status_t (const acpi_madt_int_source_override_entry &)> &callback);
 
+// Enumerates Local APIC Address Override entries in MADT (ACPI v6.3
+// Section 5.2.12.8).
+lx_status_t enumerate_local_apic_addr_overrides (
+    const acpi_parser_interface &parser,
+    const kbl::inline_function<lx_status_t (
+        const acpi_madt_local_apic_addr_override_entry &)> &callback);
+
+// Enumerates all enabled Processor Local x2APIC entries in MADT (ACPI v6.3
+// Section 5.2.12.12).
+lx_status_t enumerate_processor_local_x2apics (
+    const acpi_parser_interface &parser,
+    const kbl::inline_function<
+        lx_status_t (const acpi_madt_local_x2apic_entry &)> &callback);
+
 } // namespace acpi_lite
 
 #endif // ACPI_LITE_APIC_H

@@ -143,7 +143,7 @@ public:
   {
     if constexpr (ktl::is_same_v<tag_type, default_object_tag>)
       {
-        return obj.value_type::m_dll_node_state;
+        return obj.m_dll_node_state;
       }
     else
       {

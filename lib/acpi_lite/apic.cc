@@ -110,4 +110,33 @@ enumerate_io_apic_isa_overrides (
       parser, ACPI_MADT_TYPE_INT_SOURCE_OVERRIDE, callback);
 }
 
+lx_status_t
+enumerate_local_apic_addr_overrides (
+    const acpi_parser_interface &parser,
+    const kbl::inline_function<lx_status_t (
+        const acpi_madt_local_apic_addr_override_entry &)> &callback)
+{
+  return for_each_madt_entry_of_type<
+      acpi_madt_local_apic_addr_override_entry> (
+      parser, ACPI_MADT_TYPE_LOCAL_APIC_ADDR_OVERRIDE, callback);
+}
+
+lx_status_t
+enumerate_processor_local_x2apics (
+    const acpi_parser_interface &parser,
+    const kbl::inline_function<
+        lx_status_t (const acpi_madt_local_x2apic_entry &)> &callback)
+{
+  return for_each_madt_entry_of_type<acpi_madt_local_x2apic_entry> (
+      parser, ACPI_MADT_TYPE_LOCAL_X2APIC,
+      [&callback] (const acpi_madt_local_x2apic_entry &record) -> lx_status_t
+        {
+          if ((record.flags & ACPI_MADT_FLAG_ENABLED) == 0)
+            {
+              return LX_OK;
+            }
+          return callback (record);
+        });
+}
+
 } // namespace acpi_lite

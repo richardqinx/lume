@@ -294,6 +294,8 @@ struct __attribute__ ((packed)) acpi_madt_table
 };
 static_assert (sizeof (acpi_madt_table) == 44);
 
+inline constexpr uint32_t ACPI_MADT_TABLE_FLAG_PCAT_COMPAT = 0x1;
+
 struct __attribute__ ((packed)) acpi_sub_table_header
 {
   uint8_t type;
@@ -475,6 +477,40 @@ inline constexpr uint16_t ACPI_MADT_FLAG_TRIGGER_CONFORMS = 0b0000;
 inline constexpr uint16_t ACPI_MADT_FLAG_TRIGGER_EDGE = 0b0100;
 inline constexpr uint16_t ACPI_MADT_FLAG_TRIGGER_LEVEL = 0b1100;
 inline constexpr uint16_t ACPI_MADT_FLAG_TRIGGER_MASK = 0b1100;
+
+// MADT Type 5: Local APIC Address Override, ACPI v6.3 Section 5.2.12.8.
+inline constexpr uint8_t ACPI_MADT_TYPE_LOCAL_APIC_ADDR_OVERRIDE = 5;
+struct __attribute__ ((packed)) acpi_madt_local_apic_addr_override_entry
+{
+  acpi_sub_table_header header;
+  uint16_t reserved;
+  uint64_t local_apic_address;
+
+  [[nodiscard]] size_t
+  size () const noexcept
+  {
+    return header.length;
+  }
+};
+static_assert (sizeof (acpi_madt_local_apic_addr_override_entry) == 12);
+
+// MADT Type 9: Processor Local x2APIC, ACPI v6.3 Section 5.2.12.12.
+inline constexpr uint8_t ACPI_MADT_TYPE_LOCAL_X2APIC = 9;
+struct __attribute__ ((packed)) acpi_madt_local_x2apic_entry
+{
+  acpi_sub_table_header header;
+  uint16_t reserved;
+  uint32_t x2apic_id;
+  uint32_t flags;
+  uint32_t acpi_processor_uid;
+
+  [[nodiscard]] size_t
+  size () const noexcept
+  {
+    return header.length;
+  }
+};
+static_assert (sizeof (acpi_madt_local_x2apic_entry) == 16);
 
 // Debug Port Table 2 (DBG2).
 struct __attribute__ ((packed)) acpi_dbg2_table

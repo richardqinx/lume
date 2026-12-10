@@ -45,6 +45,10 @@ struct tlb_shootdown_slot
 {
   uint32_t id = 0;
 };
+struct timer_queue
+{
+  uint32_t id = 0;
+};
 struct cpu_asid_state
 {
   uint32_t id = 0;
@@ -91,6 +95,7 @@ struct test_cpu_storage
   task_struct task{};
   runqueue rq{};
   tlb_shootdown_slot tlb{};
+  timer_queue tq{};
   cpu_asid_state asid{};
   per_cpu_slab_cache slab{};
 };
@@ -188,8 +193,8 @@ test_early_boot_and_context ()
   g_storage[0].task.tid = 1;
   g_storage[0].task.kind = task_kind::KERNEL;
   cpu_publish_registered (cpu0, { &g_storage[0].task, &g_storage[0].rq,
-                                  &g_storage[0].tlb, &g_storage[0].asid,
-                                  &g_storage[0].slab });
+                                  &g_storage[0].tlb, &g_storage[0].tq,
+                                  &g_storage[0].asid, &g_storage[0].slab });
   cpu0->current_task.store (&g_storage[0].task, ktl::memory_order_release);
   g_storage[0].task.curr_cpu.store (0, ktl::memory_order_release);
   cpu0->state.store (cpu_state::ONLINE, ktl::memory_order_release);
@@ -200,9 +205,9 @@ test_early_boot_and_context ()
     {
       g_storage[i].task.tid = static_cast<tid_t> (i + 1);
       g_storage[i].task.kind = task_kind::KERNEL;
-      cpu_local *ap = cpu_register_ap ({ &g_storage[i].task, &g_storage[i].rq,
-                                         &g_storage[i].tlb, &g_storage[i].asid,
-                                         &g_storage[i].slab });
+      cpu_local *ap = cpu_register_ap (
+          { &g_storage[i].task, &g_storage[i].rq, &g_storage[i].tlb,
+            &g_storage[i].tq, &g_storage[i].asid, &g_storage[i].slab });
       check (ap == cpu_by_id (static_cast<cpu_id_t> (i)), "AP id matches");
     }
 

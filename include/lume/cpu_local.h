@@ -35,6 +35,7 @@
 struct task_struct;
 struct runqueue;
 struct tlb_shootdown_slot;
+struct timer_queue;
 struct cpu_asid_state;
 struct per_cpu_slab_cache;
 
@@ -62,6 +63,7 @@ struct cpu_subsystems
   task_struct *idle_task = nullptr;
   runqueue *rq = nullptr;
   tlb_shootdown_slot *tlb_slot = nullptr;
+  timer_queue *timer_q = nullptr;
   cpu_asid_state *asid_state = nullptr;
   per_cpu_slab_cache *slab_cache = nullptr;
 };
@@ -82,6 +84,7 @@ struct alignas (CACHE_LINE_SIZE) cpu_local
   task_struct *idle_task = nullptr;
   runqueue *rq = nullptr;
   tlb_shootdown_slot *tlb_slot = nullptr;
+  timer_queue *timer_q = nullptr;
 
   // ---- Zone 2: Strictly CPU-Private Hot State (Line 1) ----
 

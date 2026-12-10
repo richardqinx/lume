@@ -72,12 +72,13 @@ cpu_publish_registered (cpu_local *cpu, const cpu_subsystems &subs) noexcept
   LX_ASSERT (cpu != nullptr);
   LX_ASSERT (cpu->state.load (ktl::memory_order_relaxed) == cpu_state::ABSENT);
   LX_ASSERT (subs.idle_task != nullptr && subs.rq != nullptr
-             && subs.tlb_slot != nullptr && subs.asid_state != nullptr
-             && subs.slab_cache != nullptr);
+             && subs.tlb_slot != nullptr && subs.timer_q != nullptr
+             && subs.asid_state != nullptr && subs.slab_cache != nullptr);
 
   cpu->idle_task = subs.idle_task;
   cpu->rq = subs.rq;
   cpu->tlb_slot = subs.tlb_slot;
+  cpu->timer_q = subs.timer_q;
   cpu->asid_state = subs.asid_state;
   cpu->slab_cache = subs.slab_cache;
 

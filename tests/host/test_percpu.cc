@@ -42,6 +42,10 @@ struct tlb_shootdown_slot
 {
   uint32_t id = 0;
 };
+struct timer_queue
+{
+  uint32_t id = 0;
+};
 struct cpu_asid_state
 {
   uint32_t id = 0;
@@ -235,6 +239,7 @@ test_lifecycle_and_mutual_ipi ()
   task_struct idle0{ 100 };
   runqueue rq0{ 100 };
   tlb_shootdown_slot tlb0{ 100 };
+  timer_queue tq0{ 100 };
   cpu_asid_state asid0{ 100 };
   per_cpu_slab_cache slab0{ 100 };
 
@@ -244,7 +249,7 @@ test_lifecycle_and_mutual_ipi ()
   check (cur_cpu_id_unsafe () == 0, "BSP cpu_id == 0");
 
   cpu_publish_registered (cpu_by_id (0),
-                          { &idle0, &rq0, &tlb0, &asid0, &slab0 });
+                          { &idle0, &rq0, &tlb0, &tq0, &asid0, &slab0 });
   check (cpu_by_id (0)->state.load (ktl::memory_order_acquire)
              == cpu_state::REGISTERED,
          "BSP state REGISTERED");
@@ -263,10 +268,12 @@ test_lifecycle_and_mutual_ipi ()
   task_struct idle1{ 200 };
   runqueue rq1{ 200 };
   tlb_shootdown_slot tlb1{ 200 };
+  timer_queue tq1{ 200 };
   cpu_asid_state asid1{ 200 };
   per_cpu_slab_cache slab1{ 200 };
 
-  cpu_local *ap = cpu_register_ap ({ &idle1, &rq1, &tlb1, &asid1, &slab1 });
+  cpu_local *ap
+      = cpu_register_ap ({ &idle1, &rq1, &tlb1, &tq1, &asid1, &slab1 });
   check (ap == cpu_by_id (1) && cpu_count () == 2, "AP registered as cpu 1");
 
   host_set_ipi_handler (test_ipi_handler);

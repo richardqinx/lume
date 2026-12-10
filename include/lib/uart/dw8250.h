@@ -281,11 +281,13 @@ public:
   }
 };
 
+// DW8250 value add registers:
 class uart_status_register
     : public hwreg::register_base<uart_status_register, uint32_t>
 {
 public:
   DEF_RSVDZ_FIELD (31, 5);
+  // Bits 4...1 are optional, present if cpr.FIFO_STAT is set.
   DEF_BIT (4, receive_fifo_full);
   DEF_BIT (3, receive_fifo_not_empty);
   DEF_BIT (2, transmit_fifo_empty);
@@ -304,6 +306,7 @@ class transmit_fifo_level_register
 {
 public:
   DEF_RSVDZ_FIELD (31, 12);
+  // 12 bits: log2 + 1 of max fifo level 2048
   DEF_FIELD (11, 0, level);
 
   static auto
@@ -318,6 +321,7 @@ class receive_fifo_level_register
 {
 public:
   DEF_RSVDZ_FIELD (31, 12);
+  // 12 bits: log2 + 1 of max fifo level 2048
   DEF_FIELD (11, 0, level);
 
   static auto
@@ -356,6 +360,7 @@ public:
 
 inline constexpr size_t IO_SLOTS = 0x100;
 
+// DesignWare hardware driver using scaled 32-bit MMIO accesses.
 struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
                                    io_register_type::MMIO32, IO_SLOTS>
 {
@@ -377,6 +382,8 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
   static bool
   try_select (const devicetree::property_decoder &decoder)
   {
+    // Check that the compatible property contains a compatible devicetree
+    // binding.
     if (!base::try_select (decoder))
       {
         return false;
@@ -390,6 +397,7 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
     ktl::optional<uint32_t> reg_shift
         = reg_shift_prop ? reg_shift_prop->as_u32 () : ktl::nullopt;
 
+    // Require four-byte accesses with register addresses shifted by two bits.
     return io_width == 4 && reg_shift == 2;
   }
 
@@ -397,29 +405,43 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
   void
   init (IoProvider &io)
   {
+    // get basic config done so that tx functions. read the configuration
+    // register.
     auto cpr = component_parameter_register::get ().read_from (io.io ());
+    // if add encoded params is present, the cpr is a valid register.
     if (cpr.uart_add_encoded_params ())
       {
         m_fifo_depth = FIFO_DEPTH_MINIMUM;
+        // 16...2048 byte fifos
         if (ktl::has_single_bit (cpr.fifo_mode ()))
           {
             m_fifo_depth = 16u * cpr.fifo_mode ();
           }
+        // THRE mode allows programming the transmit interrupt fifo threshold to
+        // something other than zero. it additionally changes the interpretation
+        // of lsr.THRE to whether or not the transmit FIFO is full or not full,
+        // which is generally more useful.
         m_thre_mode = cpr.thre_mode ();
+        // FIFO status allows us to directly read how many bytes are in both the
+        // transmit and receive FIFOs at any given point in time, which is
+        // maximally useful for efficiently filling and reading them.
         m_fifo_stat = cpr.fifo_stat ();
       }
 
+    // Disable all interrupts.
     auto ier = interrupt_enable_register::get ().from_value (0);
     ier.set_rx_available (false);
     ier.set_tx_empty (false);
     ier.set_line_status (false);
     ier.set_modem_status (false);
+    // if present, set programmable THRE mode.
     if (m_thre_mode)
       {
         ier.set_programmable_thre_interrupt_mode_enable (true);
       }
     ier.write_to (io.io ());
 
+    // Clear and set up the FIFO
     auto fcr = fifo_control_register::get ().from_value (0);
     fcr.set_fifo_enable (true);
     fcr.set_rx_fifo_reset (true);
@@ -433,6 +455,7 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
         fifo_control_register::RECEIVE_TRIGGER_2_LESS_THAN_FULL);
     fcr.write_to (io.io ());
 
+    // Drive flow control bits high since we don't actively manage them.
     auto mcr = modem_control_register::get ().from_value (0);
     mcr.set_data_terminal_ready (true).set_request_to_send (true).write_to (
         io.io ());
@@ -445,6 +468,7 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
   {
     constexpr uint32_t divisor = MAX_BAUD_RATE / DEFAULT_BAUD_RATE;
 
+    // Wait for the USR[0] bit to clear.
     wait_during_busy (io);
 
     line_control_register::get ()
@@ -522,16 +546,22 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
   {
     if (m_fifo_stat) [[likely]]
       {
+        // if fifo status is enabled, we can see if the tx fifo has any space by
+        // looking at USR.TFNF.
         return uart_status_register::get ()
             .read_from (io.io ())
             .transmit_fifo_not_full ();
       }
     if (m_thre_mode)
       {
+        // When programmable THRE mode is enabled, lsr.THRE represents whether or
+        // not the TX FIFO is full or not. 1 == full, 0 == not full. return true
+        // if it's not full.
         return !line_status_register::get ()
                     .read_from (io.io ())
                     .tx_register_empty ();
       }
+    // The legacy meaning of this bit 1 == FIFO empty, 0 == not empty.
     return line_status_register::get ()
         .read_from (io.io ())
         .tx_register_empty ();
@@ -544,6 +574,8 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
     auto tx = tx_buffer_register::get ().from_value (0);
     if (m_fifo_stat) [[likely]]
       {
+        // With fifo status, we can read the current level of the fifo and write
+        // as many characters as will fit.
         auto tfl = transmit_fifo_level_register::get ().read_from (io.io ());
         auto space = m_fifo_depth - tfl.level ();
         do
@@ -554,6 +586,8 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
       }
     else if (m_thre_mode)
       {
+        // With programmable THRE mode we can loop here until the TX is filled by
+        // checking the status of lsr.THRE.
         do
           {
             tx.set_data (*it).write_to (io.io ());
@@ -565,6 +599,7 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
       }
     else
       {
+        // The FIFO is empty now and we know the size, so fill it completely.
         auto space = m_fifo_depth;
         do
           {
@@ -607,7 +642,11 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
   void
   init_interrupt (IoProvider &io, IrqProvider &irq)
   {
+    // enable receive interrupts.
     enable_rx_interrupt (io);
+    // Since these are level triggered interrupts nominally, it's safe and
+    // correct to enable the interrupt after configuring the hardware, since no
+    // interrupt edges can be lost.
     irq.set_interrupts_enabled (true);
   }
 
@@ -628,11 +667,16 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
           case interrupt_type::NONE:
             break;
           case interrupt_type::RX_LINE_STATUS:
+            // Reading lsr will clear RX_LINE_STATUS signal.
             line_status_register::get ().read_from (io.io ());
             break;
           case interrupt_type::RX_DATA_AVAILABLE:
           case interrupt_type::CHAR_TIMEOUT:
             {
+              // Drain RX while the line status bit is ready. possible
+              // optimization: be a bit more intelligent if the fifo status feature
+              // is available and loop while reading the amount of bytes in the
+              // fifo.
               bool should_drain_rx = true;
               auto lsr = line_status_register::get ().read_from (io.io ());
               for (; should_drain_rx && lsr.data_ready ();
@@ -649,6 +693,8 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
                         },
                       [&] ()
                         {
+                          // if the buffer is full, disable the receive interrupt
+                          // instead and exit the loop.
                           enable_rx_interrupt (io, false);
                           should_drain_rx = false;
                         });
@@ -664,9 +710,13 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
               break;
             }
           case interrupt_type::MODEM_STATUS:
+            // Reading MSR will clear MODEM_STATUS signal.
             modem_status_register::get ().read_from (io.io ());
             break;
           case interrupt_type::DW_BUSY_DETECT:
+            // From the manual: "Master has tried to write to the Line Control
+            // Register while the DW_apb_uart is busy (USR[0] is set to one)."
+            // read the uart Status Register to clear it.
             uart_status_register::get ().read_from (io.io ());
             break;
           }
@@ -678,6 +728,7 @@ struct driver : public driver_base<driver, driver_id::DW8250, mmio_config,
   void
   wait_during_busy (IoProvider &io)
   {
+    // Wait for the busy bit in the USR register to be clear
     while (uart_status_register::get ().read_from (io.io ()).uart_busy ())
       {
         arch::yield ();

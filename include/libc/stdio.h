@@ -19,8 +19,10 @@ class FILE
 {
 public:
   // This is basically equivalent to having a virtual write function with
-  // subclasses providing their own data members in lieu of ptr.  But it's
-  // simpler and avoids a vtable that might need address fixup at load time.
+  // subclasses providing their own data members in lieu of ptr. But it's
+  // simpler and avoids a vtable that might need address fixup at load time. It
+  // also avoids the double indirection of a one-entry virtual table, at the
+  // cost of accessing writer data indirectly through the callback's ptr.
 
   using callback = int (void *, ktl::string_view);
 
@@ -64,8 +66,8 @@ public:
     return !(*this == other);
   }
 
-  // This is not defined by libc itself.  The kernel defines it to point at
-  // the default console output mechanism.
+  // This is not defined by libc itself. The kernel defines it to point at the
+  // default console output mechanism.
   static FILE stdout_file;
 
 private:

@@ -72,6 +72,7 @@ template <copy_dir Dir, sync_opt SyncOpt, max_transfer_aligned MaxAligned>
 inline void
 well_defined_copy (void *dst, const void *src, size_t size_bytes) noexcept
 {
+  // Both pointers must share their offset within an eight-byte transfer unit.
   LX_DEBUG_ASSERT_MSG (
       (reinterpret_cast<uintptr_t> (src) & (MAX_TRANSFER_GRANULARITY - 1))
           == (reinterpret_cast<uintptr_t> (dst)
@@ -86,6 +87,7 @@ well_defined_copy (void *dst, const void *src, size_t size_bytes) noexcept
       || (reinterpret_cast<uintptr_t> (dst) & (MAX_TRANSFER_GRANULARITY - 1))
              == 0);
 
+  // Fences belong to the public inline wrappers, not individual transfers.
   static_assert (SyncOpt == sync_opt::ACQ_REL_OPS
                  || SyncOpt == sync_opt::NONE);
 
@@ -100,6 +102,7 @@ well_defined_copy (void *dst, const void *src, size_t size_bytes) noexcept
             : ((Dir == copy_dir::TO) ? ktl::memory_order_release
                                      : ktl::memory_order_acquire);
 
+  // Reach eight-byte alignment first, unless the template guarantees it.
   size_t offset_bytes = 0;
   if constexpr (MaxAligned == max_transfer_aligned::NO)
     {
@@ -144,6 +147,8 @@ well_defined_copy (void *dst, const void *src, size_t size_bytes) noexcept
         }
     }
 
+  // Transfer the bulk with 64-bit atomics, then handle the trailing bytes
+  // using smaller atomic units without reading beyond the requested range.
   static_assert (MAX_TRANSFER_GRANULARITY == sizeof (uint64_t));
   while (offset_bytes + sizeof (uint64_t) <= size_bytes)
     {
@@ -193,6 +198,9 @@ well_defined_copy (void *dst, const void *src, size_t size_bytes) noexcept
 // Copies `size_bytes` from `src` to `dst` using atomic stores into `dst` so
 // concurrent well_defined_copy_from() readers never trigger C++ data races.
 // `src` and `dst` must not overlap and must have equal alignment modulo 8.
+// SyncOpt selects ordering as documented in common.h. WorstCaseAlignment is
+// a caller guarantee; at least eight-byte alignment removes the initial
+// alignment step. The guarantee applies to both source and destination.
 template <sync_opt SyncOpt = sync_opt::ACQ_REL_OPS,
           size_t WorstCaseAlignment = 1>
 inline void
@@ -221,6 +229,8 @@ well_defined_copy_to (void *dst, const void *src, size_t size_bytes) noexcept
 // Copies `size_bytes` from `src` to `dst` using atomic loads from `src` so
 // concurrent well_defined_copy_to() writers never trigger C++ data races.
 // `src` and `dst` must not overlap and must have equal alignment modulo 8.
+// SyncOpt and WorstCaseAlignment have the same meanings as for copy_to(). The
+// FENCE mode issues its acquire fence after the entire transfer.
 template <sync_opt SyncOpt = sync_opt::ACQ_REL_OPS,
           size_t WorstCaseAlignment = 1>
 inline void
@@ -285,7 +295,11 @@ public:
   }
 
   // Direct read-only access permitted ONLY when the caller holds the exclusive
-  // write side (no concurrent writers).
+  // write side (no concurrent writers). Concurrent readers are harmless, but
+  // even the exclusive writer must use update() for mutations so readers still
+  // observe atomic transfers. This
+  // returns const T& while deliberately requiring a non-const wrapper; shared
+  // readers should use read() inside their validated read transaction.
   [[nodiscard]] const T &
   unsynchronized_get () noexcept
   {

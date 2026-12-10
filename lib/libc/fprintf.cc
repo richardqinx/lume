@@ -233,7 +233,7 @@ vfprintf (FILE *out, const char *fmt, va_list ap)
             }
           else if (c == 's')
             {
-              // %.s is invalid; match glibc behavior by producing no output.
+              // An omitted precision means zero: %.s emits no string bytes.
               fmt++;
             }
           goto next_format;

@@ -36,8 +36,10 @@
 namespace ffl
 {
 
+// forward declaration.
 template <typename Integer, size_t FractionalBits> class fixed;
 
+// Enumeration representing the type or function of an expression.
 enum class operation
 {
   VALUE,
@@ -49,6 +51,8 @@ enum class operation
   RESOLUTION,
 };
 
+// Traits type that determines the promoted result format, given an operation
+// and input formats.
 template <operation, typename, typename, typename = void>
 struct promote_format;
 
@@ -125,17 +129,38 @@ struct promote_format<operation::DIVISION, LeftFormat, RightFormat,
   using quotient_format = fixed_format<integer, TargetFormat::FRACTIONAL_BITS>;
 };
 
+// Type representing a node in an expression tree. Specializations implement
+// the various types of expression nodes and their behavior. A specialization
+// must have a template method to perform evaluation compatible with the
+// following signature:
+//
+// template <typename TargetFormat>
+// constexpr auto evaluate(TargetFormat) const { ... }
+//
+// The |TargetFormat| template parameter is an instantiation of fixed_format to
+// provide a hint about the final format of the evaluated expression. This may
+// be used to make resolution optimization decisions however, the result of the
+// evaluate method is not required to be in TargetFormat.
+//
+// The return value of evaluate must be an instance of fixed_value<> and may be
+// in any format suitable to the result of the expression node evaluation.
+//
 template <operation, typename... Args> struct expression;
 
+// Specialization for immediate values in a particular format. This expression
+// node takes a single template argument for the format of the value to store.
 template <typename Integer, size_t FractionalBits>
 struct expression<operation::VALUE, fixed_format<Integer, FractionalBits>>
 {
   using format = fixed_format<Integer, FractionalBits>;
 
+  // Constructs the expression node from a raw integer value already in the
+  // fixed-point format specified by format.
   explicit constexpr expression (Integer raw_value) noexcept
       : value{ raw_value }
   {
   }
+  // Constructs the expression node from a fixed instance of the same format.
   explicit constexpr expression (fixed<Integer, FractionalBits> f) noexcept
       : value{ f.raw_value () }
   {
@@ -143,6 +168,8 @@ struct expression<operation::VALUE, fixed_format<Integer, FractionalBits>>
 
   const fixed_value<format> value;
 
+  // Returns the underlying value. TargetFormat is ignored, conversion to the
+  // final format is handled by the fixed constructor or assignment operator.
   template <typename TargetFormat>
   [[nodiscard]] constexpr auto
   evaluate (TargetFormat) const noexcept
@@ -151,6 +178,8 @@ struct expression<operation::VALUE, fixed_format<Integer, FractionalBits>>
   }
 };
 
+// Specialization for negation of a subexpression. This expression node takes a
+// single template argument for the subexpression to negate.
 template <operation Op, typename... Args>
 struct expression<operation::NEGATION, expression<Op, Args...>>
 {
@@ -179,6 +208,9 @@ private:
   }
 };
 
+// Specialization to coerce the precision of a subexpression. This expression
+// node takes template arguments for the target precision and subexpression to
+// coerce.
 template <size_t FractionalBits, operation Op, typename... Args>
 struct expression<operation::RESOLUTION, resolution_tag<FractionalBits>,
                   expression<Op, Args...>>
@@ -203,6 +235,9 @@ struct expression<operation::RESOLUTION, resolution_tag<FractionalBits>,
   }
 };
 
+// Specialization for addition of subexpressions. This expression node takes
+// two template arguments for the left-hand and right-hand subexpressions to
+// add.
 template <operation LeftOp, operation RightOp, typename... LeftArgs,
           typename... RightArgs>
 struct expression<operation::ADDITION, expression<LeftOp, LeftArgs...>,
@@ -242,6 +277,9 @@ private:
   }
 };
 
+// Specialization for subtraction of subexpressions. This expression node takes
+// two template arguments for the left-hand and right-hand subexpressions to
+// subtract.
 template <operation LeftOp, operation RightOp, typename... LeftArgs,
           typename... RightArgs>
 struct expression<operation::SUBTRACTION, expression<LeftOp, LeftArgs...>,
@@ -281,6 +319,9 @@ private:
   }
 };
 
+// Specialization for multiplication of subexpressions. This expression node
+// takes two template arguments for the left-hand and right-hand subexpressions
+// to multiply.
 template <operation LeftOp, operation RightOp, typename... LeftArgs,
           typename... RightArgs>
 struct expression<operation::MULTIPLICATION, expression<LeftOp, LeftArgs...>,
@@ -318,6 +359,9 @@ private:
   }
 };
 
+// Specialization for division of subexpressions. This expression node takes
+// two template arguments for the left-hand and right-hand subexpressions to
+// divide.
 template <operation LeftOp, operation RightOp, typename... LeftArgs,
           typename... RightArgs>
 struct expression<operation::DIVISION, expression<LeftOp, LeftArgs...>,
@@ -357,6 +401,8 @@ private:
   }
 };
 
+// Traits type to determine whether some type T may be converted to an
+// expression and the specific type of expression it converts to.
 template <typename T, typename Enabled = void>
 struct expression_traits : ktl::false_type
 {
@@ -383,14 +429,22 @@ struct expression_traits<T, ktl::enable_if_t<ktl::is_integral_v<T>>>
   using expression_type = expression<operation::VALUE, fixed_format<T, 0>>;
 };
 
+// utility type to convert from T to its associated expression.
 template <typename T>
 using to_expression = typename expression_traits<T>::expression_type;
 
+// Determine whether two operands can be compared; left() and right() convert
+// them to a common format. Integer, fixed, and expression combinations are
+// supported except integer/integer (handled by the language) and
+// expression/expression (neither has a definite resolution). To compare two
+// expressions, explicitly convert at least one to fixed first.
 template <typename Left, typename Right, typename Enabled = void>
 struct comparison_traits : ktl::false_type
 {
 };
 
+// Specialization for comparison of two fixed values. Values are converted to a
+// common format with suitable precision and the least resolution.
 template <typename LeftInteger, size_t LeftFractionalBits,
           typename RightInteger, size_t RightFractionalBits>
 struct comparison_traits<fixed<LeftInteger, LeftFractionalBits>,
@@ -399,10 +453,12 @@ struct comparison_traits<fixed<LeftInteger, LeftFractionalBits>,
                                           == ktl::is_signed_v<RightInteger>>>
     : ktl::true_type
 {
+  // Extract the integral bits of each format.
   static constexpr size_t LEFT_INTEGRAL_BITS
       = fixed<LeftInteger, LeftFractionalBits>::format::INTEGRAL_BITS;
   static constexpr size_t RIGHT_INTEGRAL_BITS
       = fixed<RightInteger, RightFractionalBits>::format::INTEGRAL_BITS;
+  // Use the least of the fractional bits of each format.
   static constexpr size_t TARGET_FRACTIONAL_BITS
       = ktl::min (LeftFractionalBits, RightFractionalBits);
   static constexpr size_t TARGET_INTEGRAL_BITS
@@ -410,6 +466,8 @@ struct comparison_traits<fixed<LeftInteger, LeftFractionalBits>,
   static constexpr bool IS_SIGNED
       = ktl::is_signed_v<LeftInteger> && ktl::is_signed_v<RightInteger>;
 
+  // Use the best fitting integer that can accommodate the max range and min
+  // resolution.
   using target_integer
       = best_fitting<IS_SIGNED, TARGET_INTEGRAL_BITS + TARGET_FRACTIONAL_BITS>;
   using target_type = fixed<target_integer, TARGET_FRACTIONAL_BITS>;
@@ -427,6 +485,8 @@ struct comparison_traits<fixed<LeftInteger, LeftFractionalBits>,
   }
 };
 
+// Specialization for comparing fixed with expression. The expression is
+// evaluated and converted to the same format as fixed before comparison.
 template <typename Integer, size_t FractionalBits, operation Op,
           typename... Args>
 struct comparison_traits<fixed<Integer, FractionalBits>,
@@ -445,6 +505,8 @@ struct comparison_traits<fixed<Integer, FractionalBits>,
   }
 };
 
+// Specialization for comparing expression with fixed. The expression is
+// evaluated and converted to the same format as fixed before comparison.
 template <typename Integer, size_t FractionalBits, operation Op,
           typename... Args>
 struct comparison_traits<expression<Op, Args...>,
@@ -463,6 +525,9 @@ struct comparison_traits<expression<Op, Args...>,
   }
 };
 
+// Specialization for comparing fixed with integer. Both values are converted
+// to a common format with suitable precision and the same resolution as the
+// fixed argument.
 template <typename Integer, size_t FractionalBits, typename T>
 struct comparison_traits<
     fixed<Integer, FractionalBits>, T,
@@ -489,6 +554,9 @@ struct comparison_traits<
   }
 };
 
+// Specialization for comparing integer with fixed. Both values are converted
+// to a common format with suitable precision and the same resolution as the
+// fixed argument.
 template <typename Integer, size_t FractionalBits, typename T>
 struct comparison_traits<
     T, fixed<Integer, FractionalBits>,
@@ -519,42 +587,51 @@ template <typename Left, typename Right, typename Return = void>
 using enable_if_comparison_expression
     = ktl::enable_if_t<comparison_traits<Left, Right>::value, Return>;
 
+// Alias for a value expression node type.
 template <typename Integer, size_t FractionalBits>
 using value_expression
     = expression<operation::VALUE, fixed_format<Integer, FractionalBits>>;
 
+// Alias for a negation expression node type.
 template <typename T>
 using negation_expression = expression<operation::NEGATION, to_expression<T>>;
 
+// Alias for a precision expression node type.
 template <size_t FractionalBits, typename T>
 using resolution_expression
     = expression<operation::RESOLUTION, resolution_tag<FractionalBits>,
                  to_expression<T>>;
 
+// Alias for an addition expression node type.
 template <typename Left, typename Right>
 using addition_expression
     = expression<operation::ADDITION, to_expression<Left>,
                  to_expression<Right>>;
 
+// Alias for a subtraction expression node type.
 template <typename Left, typename Right>
 using subtraction_expression
     = expression<operation::SUBTRACTION, to_expression<Left>,
                  to_expression<Right>>;
 
+// Alias for a multiplication expression node type.
 template <typename Left, typename Right>
 using multiplication_expression
     = expression<operation::MULTIPLICATION, to_expression<Left>,
                  to_expression<Right>>;
 
+// Alias for a division expression node type.
 template <typename Left, typename Right>
 using division_expression
     = expression<operation::DIVISION, to_expression<Left>,
                  to_expression<Right>>;
 
+// Enable if T can be converted into a unary expression node.
 template <typename T, typename Return = void>
 using enable_if_unary_expression
     = ktl::enable_if_t<expression_traits<T>::value, Return>;
 
+// Enable if T and U can be converted into a binary expression node.
 template <typename T, typename U, typename Return = void>
 using enable_if_binary_expression = ktl::enable_if_t<
     expression_traits<T>::value && expression_traits<U>::value

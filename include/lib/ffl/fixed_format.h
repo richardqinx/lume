@@ -34,8 +34,10 @@
 namespace ffl
 {
 
+// Forward declaration.
 template <typename Integer, size_t FractionalBits> struct fixed_format;
 
+// Type representing an intermediate value of a given fixed_format.
 template <typename> struct fixed_value;
 
 template <typename Integer, size_t FractionalBits>
@@ -47,12 +49,17 @@ struct fixed_value<fixed_format<Integer, FractionalBits>>
   const Integer value;
 };
 
+// Predicate to determine whether the given integer type and number of
+// fractional bits is valid.
 template <typename Integer, size_t FractionalBits>
 inline constexpr bool FORMAT_IS_VALID
     = (ktl::is_signed_v<Integer> && FractionalBits < sizeof (Integer) * 8)
       || (ktl::is_unsigned_v<Integer>
           && FractionalBits <= sizeof (Integer) * 8);
 
+// Type representing the format of a fixed-point value in terms of the
+// underlying integer type and fractional precision. Provides key constants and
+// operations for fixed-point computation and format manipulation.
 template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
 {
   static_assert (ktl::is_integral_v<IntegerT>,
@@ -62,12 +69,15 @@ template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
   static_assert (sizeof (IntegerT) * 8 <= 64,
                  "IntegerT must have at most 64 bits");
 
+  // Underlying integral representation and its corresponding unsigned type.
   using integer = IntegerT;
   using unsigned_integer = ktl::make_unsigned_t<integer>;
 
+  // Indicates whether the underlying integer is signed or unsigned.
   static constexpr bool IS_SIGNED = ktl::is_signed_v<integer>;
   static constexpr bool IS_UNSIGNED = ktl::is_unsigned_v<integer>;
 
+  // Numeric constants for fixed-point computations.
   static constexpr size_t BITS = sizeof (integer) * 8;
   static constexpr size_t FRACTIONAL_BITS = FractionalBitsV;
   static constexpr size_t INTEGRAL_BITS
@@ -91,9 +101,13 @@ template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
             ? integer{ 0 }
             : static_cast<integer> (unsigned_integer{ 1 } << FRACTIONAL_BITS);
 
+  // Indicates whether positive one can only be represented fractionally. That
+  // is, the format has zero positive integral bits.
   static constexpr bool APPROXIMATE_UNIT
       = (IS_SIGNED && FRACTIONAL_BITS == BITS - 1) || FRACTIONAL_BITS == BITS;
 
+  // Adjusted numeric constants for conversions that need headroom when there
+  // are zero positive integral bits.
   static constexpr size_t ADJUSTED_FRACTIONAL_BITS
       = FRACTIONAL_BITS - (APPROXIMATE_UNIT ? 1 : 0);
   static constexpr size_t ADJUSTED_POWER = size_t{ 1 }
@@ -111,6 +125,7 @@ template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
   static constexpr integer INTEGRAL_MAX
       = FRACTIONAL_BITS == 64 ? 0 : static_cast<integer> (MAX / POWER);
 
+  // Saturates an intermediate value to the valid range of the base type.
   template <typename I, typename = ktl::enable_if_t<ktl::is_integral_v<I>>>
   [[nodiscard]] static constexpr integer
   saturate (I value) noexcept
@@ -124,19 +139,64 @@ template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
     return saturate (value.value);
   }
 
-  // Convergent (round-half-to-even) rounding to bit position `Place`.
+  // Rounds |value| to the given significant bit |Place| using the convergent,
+  // or round-half-to-even, method to eliminate positive/negative and
+  // towards/away from zero biases. This is the default rounding mode used in
+  // IEEE 754 computing functions and operators.
+  //
+  // References:
+  //   https://en.wikipedia.org/wiki/Rounding#Round_half_to_even
+  //   https://en.wikipedia.org/wiki/Nearest_integer_function
+  //
+  // For example, rounding an 8bit value to bit 4 produces these values in the
+  // constants defined below:
+  //
+  // uint8_t value = vvvphmmm
+  //
+  // place_bit      = 00010000 -> 000p0000
+  // place_mask     = 11110000 -> vvvp0000
+  // half_bit       = 00001000 -> 0000h000
+  // below_half_mask = 00000111 -> 00000mmm
+  //
+  // Rounding half to even is computed as follows:
+  //
+  //    place_bit        00010000
+  //    below_half_mask   00000111
+  // |  ------------------------
+  //                    00010111
+  //    value           vvvvvvvv
+  // & ------------------------
+  //                    000v0vvv
+  //                    non-zero
+  // ? ------------------------
+  //    half_bit         00001000
+  // : zero 00000000
+  //    ------------------------
+  //    round_bit       0000r000
+  //    value           vvvvvvvv
+  // +  ------------------------
+  //    rounded         rrrrxxxx
+  //    place_mask       11110000
+  // & ------------------------
+  //    result          rrrr0000
+  //
   template <size_t Place, typename = ktl::enable_if_t<(Place < POSITIVE_BITS)>>
   [[nodiscard]] static constexpr integer
   round (integer value, bit_pos<Place>) noexcept
   {
+    // Bit of the significant figure to round to and mask of the significant
+    // bits after rounding.
     const integer place_bit
         = static_cast<integer> (unsigned_integer{ 1 } << Place);
     const integer place_mask = static_cast<integer> (~(place_bit - 1));
+    // Bit representing one half of the significant figure to round to and mask
+    // of the bits below it, if any.
     const integer half_bit
         = static_cast<integer> (unsigned_integer{ 1 } << (Place - 1));
     const integer below_half_mask = static_cast<integer> (
         static_cast<unsigned_integer> (~place_mask) >> 1);
 
+    // round half to even.
     const integer round_bit = (value & (place_bit | below_half_mask)) != 0
                                   ? half_bit
                                   : integer{ 0 };
@@ -144,18 +204,22 @@ template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
     return static_cast<integer> (rounded & place_mask);
   }
 
+  // Rounding to the zeroth bit is a no-op.
   [[nodiscard]] static constexpr integer
   round (integer value, bit_pos<0>) noexcept
   {
     return value;
   }
 
+  // Round around the integer position in this format.
   [[nodiscard]] static constexpr integer
   round (integer value) noexcept
   {
     return round (value, TO_PLACE<FRACTIONAL_BITS>);
   }
 
+  // Converts an intermediate value in SourceFormat to this format, rounding as
+  // necessary.
   template <typename SourceFormat>
   [[nodiscard]] static constexpr fixed_value<fixed_format>
   convert (fixed_value<SourceFormat> value) noexcept
@@ -168,8 +232,12 @@ template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
     using intermediate_format
         = fixed_format<intermediate, SourceFormat::FRACTIONAL_BITS>;
 
+    // convert to the common precision. This will only clamp when converting
+    // from a negative signed value to unsigned or when converting a large
+    // unsigned 64bit value to signed. All other cases optimize out.
     const intermediate promoted_value = clamp_cast<intermediate> (value.value);
 
+    // Increase or decrease the source resolution to match this format.
     if constexpr (SourceFormat::FRACTIONAL_BITS > FRACTIONAL_BITS)
       {
         const intermediate shifted_value
@@ -207,6 +275,7 @@ template <typename IntegerT, size_t FractionalBitsV> struct fixed_format
       }
   }
 
+  // Conversion to the same format is a no-op.
   [[nodiscard]] static constexpr fixed_value<fixed_format>
   convert (fixed_value<fixed_format> value) noexcept
   {

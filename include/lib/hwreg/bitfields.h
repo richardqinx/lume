@@ -32,8 +32,10 @@
 namespace hwreg
 {
 
-// Tag passed as the 3rd template argument of register_base to enable
-// print () and for_each_field ().
+// Tag passed as the 3rd template argument of register_base to enable print ()
+// and for_each_field (). Tag that can be passed as the third template
+// parameter for register_base to enable the pretty-printing interfaces on a
+// register.
 struct enable_printer;
 
 // Staging copy of a hardware register holding its value and byte offset.
@@ -54,8 +56,49 @@ struct enable_printer;
 //   // Write without reading first:
 //   aux_ctrl::get ().from_value (0).set_message_size (8).write_to (&io);
 //
+// register_base is a staging value, not a live reference to the hardware.
+// Read-modify-write preserves bits not declared by DEF_FIELD, DEF_BIT, or
+// their reserved-zero variants. GCC and Clang optimize away staging objects.
+//
+// Field ranges match Intel's high:low inclusive notation:
+//   23:0 data M value  ->  DEF_FIELD (23, 0, data_m_value)
+// DEF_UNSHIFTED_FIELD keeps field bits in their register positions instead
+// of shifting them down; getters and setters still mask other fields.
+// DEF_ENUM_FIELD associates an enum type with a field, for example:
+//
+//   enum class link_state { CONNECTED, DISCONNECTED, DISABLED };
+//   DEF_ENUM_FIELD (link_state, 8, 5, port_link_state);
+//
+// Access can be fluent, or staged to inspect and modify multiple fields:
+//   auto reg = aux_ctrl::get ().read_from (&io);
+//   uint32_t old_size = reg.message_size ();
+//   reg.set_message_size (old_size + 1).set_enabled (1).write_to (&io);
+//
 // Templated register classes must explicitly redeclare `using self_type = ...;`
-// so the DEF_* macros can resolve `self_type::value_type`.
+// so the DEF_* macros can resolve `self_type::value_type`. For example:
+//   template <unsigned int N>
+//   struct templated_reg
+//       : hwreg::register_base<templated_reg<N>, uint32_t>
+//   {
+//     using self_type = templated_reg<N>;
+//     DEF_FIELD (N, 0, lower);
+//   };
+//
+// DEF_COND_* macros select layouts at compile time. Each enabled layout must
+// have non-overlapping fields; distinct layouts may overlap or reuse names.
+// Conditional DEF_*_SUBFIELD/SUBBIT macros also require an unambiguous
+// self_type in the containing class. An instance of register_base represents a
+// staging copy of a register, which can be written to the register itself. It
+// knows the register's address and stores a value for the register.
+//
+// Normal usage is to create classes that derive from register_base and provide
+// methods for accessing bitfields of the register. register_base does not
+// provide a constructor because constructors are not inherited by derived
+// classes by default, and we don't want the derived classes to have to declare
+// constructors.
+//
+// Any bits not declared using DEF_FIELD/DEF_BIT/DEF_RSVDZ_FIELD/DEF_RSVDZ_BIT
+// will be automatically preserved across RMW operations.
 template <class DerivedType, class IntType, class PrinterState = void>
 class register_base
 {
@@ -133,6 +176,20 @@ public:
     return *static_cast<self_type *> (this);
   }
 
+  // Invokes print_fn(const char* buf) once for each field, including each
+  // rsvdz field, and one extra time if there are any undefined bits set. The
+  // callback argument must not be accessed after the callback returns. The
+  // callback will be called once for each field with a null-terminated string
+  // describing the name and contents of the field.
+  //
+  // Printed fields will look like: "field_name[26:8]: 0x00123 (291)" The
+  // undefined bits message will look like: "unknown set bits: 0x00301000"
+  //
+  // WARNING: this will substantially increase code size and stack usage at the
+  // call site. https://fxbug.dev/42147424 tracks investigation to improve this.
+  //
+  // Example use:
+  // reg.print([](const char* arg) { printf("%s\n", arg); });
   template <typename F>
   void
   print (F print_fn) const
@@ -144,6 +201,7 @@ public:
                               m_params.fields_mask, sizeof (value_type));
   }
 
+  // Equivalent to print([](const char* arg) { printf("%s\n", arg); });
   void
   print () const
   {
@@ -154,6 +212,9 @@ public:
         m_reg_value, m_params.fields_mask, sizeof (value_type));
   }
 
+  // Invoke callback(name, value, high_bit, low_bit) for each declared field.
+  // Values are shifted down to bit zero; reserved-zero fields have a null
+  // name. Requires enable_printer, just like print().
   template <typename FieldCallback>
   constexpr void
   for_each_field (FieldCallback callback) const
@@ -201,7 +262,10 @@ private:
   uint32_t m_reg_addr = 0;
 };
 
-// Typed register address carrying a byte offset and its register_base subclass.
+// An instance of register_addr represents a typed register address: It knows
+// the address of the register (within the MMIO address space) and the type of
+// its contents, RegType. RegType represents the register's bitfields. RegType
+// should be a subclass of register_base.
 template <class RegType> class register_addr
 {
 public:
@@ -218,6 +282,8 @@ public:
   {
   }
 
+  // Instantiate a register_base using the value of the register read from
+  // MMIO.
   template <typename T>
   RegType
   read_from (T *reg_io) const
@@ -290,7 +356,7 @@ private:
 } // namespace hwreg
 
 // Declares inclusive bitfield [BIT_HIGH:BIT_LOW] generating `NAME () const`
-// and `set_NAME (val)`.  DEF_COND_* variants compile away when COND is false
+// and `set_NAME (val)`. DEF_COND_* variants compile away when COND is false
 // and allow reusing NAME across mutually exclusive layouts.
 #define DEF_FIELD(BIT_HIGH, BIT_LOW, NAME)                                    \
   DEF_COND_FIELD (BIT_HIGH, BIT_LOW, NAME, true)

@@ -30,9 +30,31 @@
 namespace ffl
 {
 
-// Tracks an exponential moving average (single-rate with `alpha`, or dual-rate
-// with `alpha` for downward deltas and `beta` for upward deltas) and its
-// variance, with smoothing factors in [0, 1].
+// Represents an exponential moving average. It is calculated as follows:
+//
+// if the caller specifies only alpha, then a single-rate moving average is
+// used. Letting Yn be the value of the last observation, the moving average is
+// calculated as:
+//   Sn = Sn-1 + a * (Yn - Sn-1)
+//
+// if the caller specifies both alpha and beta, then a dual-rate moving average
+// is used:
+//   D  = Yn - Sn-1
+//        { Sn-1 + a * D      if D < 0
+//   Sn = {
+//        { Sn-1 + b * D      if D >= 0
+//
+// In either case, the smoothing factors (a and b) are always required to be
+// between 0 and 1.
+//
+// This object also keeps track of the variance of the exponential moving
+// average, which is calculated as follows:
+//
+//        { (1 - a) * (Vn-1 + a * D^2)    if D < 0
+//   Vn = {
+//        { (1 - b) * (Vn-1 + b * D^2)    if D >= 0
+//
+// Because 0 <= a <= 1 and 0 <= b <= 1, this quantity must be non-negative.
 template <typename Value, typename Alpha, typename Beta>
 class exponential_average;
 
@@ -96,6 +118,8 @@ private:
   const beta_type m_beta;
 };
 
+// User-defined deduction guide for construction of a single-rate exponential
+// average.
 template <typename V, size_t VFractionalBits, typename A,
           size_t AFractionalBits>
 exponential_average (fixed<V, VFractionalBits>, fixed<A, AFractionalBits>)
@@ -103,6 +127,8 @@ exponential_average (fixed<V, VFractionalBits>, fixed<A, AFractionalBits>)
                            fixed<A, AFractionalBits>,
                            fixed<A, AFractionalBits>>;
 
+// User-defined deduction guide for construction of a dual-rate exponential
+// average.
 template <typename V, size_t VFractionalBits, typename A,
           size_t AFractionalBits, typename B, size_t BFractionalBits>
 exponential_average (fixed<V, VFractionalBits>, fixed<A, AFractionalBits>,

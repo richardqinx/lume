@@ -43,12 +43,26 @@
 namespace devicetree
 {
 
+// Views and utilities for flattened binary devicetrees (.dtb), used by Lume's
+// low-level firmware discovery. The representation follows Devicetree v0.3:
+// https://devicetree-specification.readthedocs.io/en/v0.3/
+// Strings and properties borrow storage from the supplied blob; the library
+// does not allocate that storage or take ownership of it.
+
 using byte_view = ktl::span<const uint8_t>;
 
+// Defaults from the specification's "#address-cells and #size-cells" section.
 inline constexpr uint32_t REG_DEFAULT_ADDRESS_CELLS = 2;
 inline constexpr uint32_t REG_DEFAULT_SIZE_CELLS = 1;
 
-// Individual N-tuple element of a `prop-encoded-array`.
+// Individual N-tuple element of a `prop-encoded-array`. Each field consists of
+// 32-bit big-endian cells. For example, a 16-byte two-field element with cells
+// A B C D and two cells per field decodes as:
+//     A   B      C   D
+//    u32 u32    u32 u32  => two fields in a 16-byte element
+//   field 1 = (A << 32) | B
+//   field 2 = (C << 32) | D
+// A, B, C, and D here denote the cells after conversion to native endianness.
 template <size_t N> class prop_encoded_array_element
 {
 public:
@@ -87,7 +101,10 @@ private:
   ktl::array<ktl::optional<uint64_t>, N> m_elements{};
 };
 
-// Represents a `prop-encoded-array` of N-tuples.
+// Represents a `prop-encoded-array` of N-tuples. ElementType::FIELDS supplies
+// N. Specific property element types derive
+// from prop_encoded_array_element<N> and add named accessors for each field;
+// see reg_property_element and reg_property for the two-field example.
 template <typename ElementType, size_t N = ElementType::FIELDS>
 class prop_encoded_array
 {
@@ -120,6 +137,7 @@ public:
         m_cells_for_elements);
   }
 
+  // Number of entries, accounting for the configured cells in every field.
   [[nodiscard]] constexpr size_t
   size () const noexcept
   {
@@ -147,6 +165,7 @@ struct node
   {
   }
 
+  // Node-name component before '@'; see v0.3 "Node Names" requirements.
   [[nodiscard]] constexpr ktl::string_view
   name () const noexcept
   {
@@ -158,6 +177,7 @@ struct node
     return substr (0, ind);
   }
 
+  // Unit address after '@', or an empty view if the name has no unit address.
   [[nodiscard]] constexpr ktl::string_view
   address () const noexcept
   {
@@ -172,19 +192,29 @@ struct node
 
 struct resolved_path;
 
-// Rooted path of nodes in a devicetree (no hardcoded depth limit).
+// Rooted path of nodes in a devicetree (no hardcoded depth limit). Iteration
+// exposes the components in root-to-node order with implied '/' separators,
+// using stack-resident intrusive nodes rather than an owning list.
 struct node_path : public kbl::sized_doubly_linked_list<node *>
 {
+  // Relationship of this path to another encoded path.
   enum class comparison
   {
+    // Both paths identify the same node.
     EQUAL,
+    // This node is the other's immediate parent.
     PARENT,
+    // This node is an ancestor more than one edge above the other.
     INDIRECT_ANCESTOR,
+    // This node is the other's immediate child.
     CHILD,
+    // This node is a descendant more than one edge below the other.
     INDIRECT_DESCENDENT,
+    // Neither node is in the other's lineage.
     MISMATCH,
   };
 
+  // Compare against a slash-separated string path.
   [[nodiscard]] bool
   operator== (ktl::string_view path) const
   {
@@ -221,6 +251,7 @@ struct node_path : public kbl::sized_doubly_linked_list<node *>
 
   [[nodiscard]] comparison compare_with (ktl::string_view path) const;
 
+  // Equivalent comparisons against a resolved alias-prefix/suffix pair.
   [[nodiscard]] bool
   operator== (const resolved_path &path) const
   {
@@ -259,6 +290,9 @@ struct node_path : public kbl::sized_doubly_linked_list<node *>
 };
 
 // Forward-iterable view over a separator-delimited string list (default NUL).
+// Iterate a string property containing NUL-separated strings, or use '/' to
+// iterate path components. A trailing separator does not introduce another
+// element after it, matching the specification's string-list convention.
 template <char Separator = '\0'> class string_list
 {
 public:
@@ -343,6 +377,9 @@ private:
 
 class property_decoder;
 
+// One reg entry: [address, size], each encoded by its configured cell count.
+// Address/size cell counts come from the node's parent. The property commonly
+// describes memory-mapped register banks; see v0.3's "reg" property section.
 class reg_property_element : public prop_encoded_array_element<2>
 {
 public:
@@ -375,6 +412,8 @@ private:
   using prop_encoded_array<reg_property_element>::prop_encoded_array;
 };
 
+// One ranges entry: [child bus address, parent bus address, length]. See the
+// specification's "ranges" property section for bus-to-parent translations.
 class ranges_property_element : public prop_encoded_array_element<3>
 {
 public:
@@ -409,6 +448,23 @@ public:
   [[nodiscard]] static ktl::optional<ranges_property>
   create (const property_decoder &decoder, byte_view bytes);
 
+  // Translate a child-bus address into its parent-bus address. For example:
+  //
+  //   / {
+  //     #address-cells = <1>;
+  //     #size-cells = <1>;
+  //     foo {
+  //       #address-cells = <1>;
+  //       #size-cells = <1>;
+  //       ranges = <0 123 4>, <4 256 4>;
+  //       bar { reg = <0 2>; };
+  //     };
+  //   };
+  //
+  // bar's address 0 lies in child range [0, 4), so its parent address is 123 +
+  // 0. Search the ranges in order and use the first matching entry. An empty
+  // ranges property means identity mapping, distinct from an absent ranges
+  // property. Return nullopt when no entry can translate the address.
   [[nodiscard]] constexpr ktl::optional<uint64_t>
   translate_child_address (uint64_t address) const
   {
@@ -440,6 +496,8 @@ private:
   using prop_encoded_array<ranges_property_element>::prop_encoded_array;
 };
 
+// Decoded status property describing whether a device node is usable. See the
+// specification's "status" property section, including fail-sss codes.
 class status_property
 {
 public:
@@ -493,9 +551,12 @@ private:
   }
 
   status m_status = status::UNKNOWN;
+  // The sss portion of fail-sss, meaningful only for FAIL_WITH_CODE.
   ktl::string_view m_code{};
 };
 
+// Borrowed property bytes with decoders for the specification's property-value
+// representations. Decoding does not extend the flattened blob's lifetime.
 class property_value
 {
 public:
@@ -514,6 +575,8 @@ public:
       {
         return ktl::nullopt;
       }
+    // Strings are specified to include a NUL, but accept an unterminated
+    // property too. Trim a final NUL only when one is actually present.
     ktl::string_view str (reinterpret_cast<const char *> (m_bytes.data ()),
                           m_bytes.size ());
     if (str.back () == '\0')
@@ -537,6 +600,8 @@ public:
   [[nodiscard]] ktl::optional<uint32_t> as_u32 () const;
   [[nodiscard]] ktl::optional<uint64_t> as_u64 () const;
 
+  // A zero-size property encodes a Boolean whose truth is determined by its
+  // name and presence; nonempty bytes are not this Boolean representation.
   [[nodiscard]] constexpr ktl::optional<bool>
   as_bool () const noexcept
   {
@@ -547,18 +612,23 @@ public:
     return true;
   }
 
+  // Return a recognized status value, or nullopt for an unknown encoding.
   [[nodiscard]] ktl::optional<status_property>
   as_status () const
   {
     return status_property::create (as_string ());
   }
 
+  // Decode reg with the parent's #address-cells/#size-cells values, defaulting
+  // to 2 address cells and 1 size cell when the respective values are absent.
   [[nodiscard]] ktl::optional<reg_property>
   as_reg (const property_decoder &decoder) const
   {
     return reg_property::create (decoder, m_bytes);
   }
 
+  // Decode ranges triplets. Child addresses and lengths use this decoder's
+  // #address-cells/#size-cells; parent addresses use its parent's address cells.
   [[nodiscard]] ktl::optional<ranges_property>
   as_ranges (const property_decoder &decoder) const
   {
@@ -575,6 +645,9 @@ struct property
   property_value value;
 };
 
+// View of a contiguous property block in the flattened structure block, with a
+// separate strings block supplying property names. See v0.3's flattened format
+// "Structure Block" and "Strings Block" sections.
 class properties
 {
 public:
@@ -582,12 +655,17 @@ public:
   constexpr properties (const properties &) noexcept = default;
   constexpr properties &operator= (const properties &) noexcept = default;
 
+  // The property block begins immediately after its first FDT_PROP token, or
+  // represents an empty block. Neither input's storage is owned here.
   constexpr properties (byte_view property_block,
                         ktl::string_view string_block) noexcept
       : m_property_block (property_block), m_string_block (string_block)
   {
   }
 
+  // Input iterator identified by its remaining byte span in the property
+  // block. Increment seeks past this property's encoded/padded representation
+  // to the next property. Decoded references still borrow the original blob.
   class iterator
   {
   public:
@@ -714,7 +792,11 @@ private:
   byte_view m_mem_rsvmap{};
 };
 
-// Path split into resolved alias prefix and remaining suffix.
+// Path split into resolved alias prefix and remaining suffix. The absolute
+// path is prefix/suffix. For alias/suffix_path, resolving alias to /real_path/
+// yields prefix=/real_path/ and suffix=suffix_path. An already absolute
+// /real_path/suffix_path instead uses the whole path as prefix and an empty
+// suffix. Component helpers iterate the two parts independently.
 struct resolved_path
 {
   using components = string_list<'/'>;
@@ -735,12 +817,19 @@ struct resolved_path
   ktl::string_view suffix{};
 };
 
+// Access node properties during a devicetree walk while preserving the parent
+// decoder chain. The hierarchy permits correct reg, interrupt, and other
+// ancestor-dependent decoding. Decoder objects and their parent links are
+// walk-scoped: do not retain decoder pointers/references beyond that walk.
 class property_decoder
 {
 public:
   enum class path_resolve_error
   {
+    // Alias properties are available, but the requested alias is invalid or
+    // absent; another scan cannot resolve this name from the same alias data.
     BAD_ALIAS,
+    // Alias data has not been found yet; a later scan may resolve the name.
     NO_ALIASES,
   };
 
@@ -751,7 +840,7 @@ public:
   explicit constexpr property_decoder (
       property_decoder *parent, class properties props,
       const ktl::optional<class properties> &aliases) noexcept
-      : m_parent (parent), m_properties (ktl::move (props)),
+      : m_parent (parent), m_properties (props),
         m_aliases (aliases.has_value () ? &(*aliases) : nullptr),
         m_cached_properties (m_properties.begin ())
   {
@@ -759,22 +848,28 @@ public:
 
   explicit constexpr property_decoder (property_decoder *parent,
                                        class properties props) noexcept
-      : m_parent (parent), m_properties (ktl::move (props)),
+      : m_parent (parent), m_properties (props),
         m_cached_properties (m_properties.begin ())
   {
   }
 
   explicit constexpr property_decoder (class properties props) noexcept
-      : property_decoder (nullptr, ktl::move (props))
+      : property_decoder (nullptr, props)
   {
   }
 
+  // Parent decoder, or null for the root node.
   [[nodiscard]] constexpr property_decoder *
   parent () const noexcept
   {
     return m_parent;
   }
 
+  // Find several distinct names in one property scan, returning nullopt in
+  // each missing name's position. For example:
+  //   auto [name, foo, bar, other] = decoder.find_properties (
+  //       "name", "foo", "bar", "other_foo");
+  //   if (name.has_value ()) { ... }
   template <typename... PropertyNames>
   [[nodiscard]] constexpr ktl::array<ktl::optional<property_value>,
                                      sizeof...(PropertyNames)>
@@ -791,6 +886,7 @@ public:
     return find_properties (name)[0];
   }
 
+  // Look up a property and invoke the supplied property_value member decoder.
   template <auto property_value::*ValueDecoder, typename... Args>
   [[nodiscard]] constexpr auto
   find_and_decode_property (ktl::string_view name, Args &&...args) const
@@ -807,15 +903,21 @@ public:
     return (prop_val->*ValueDecoder) (ktl::forward<Args> (args)...);
   }
 
+  // Resolve an absolute or aliased path. Success contains the resolved prefix
+  // and suffix; errors are typed path_resolve_error values, not retry booleans.
+  // NO_ALIASES permits a later scan; BAD_ALIAS denotes an unresolved/invalid
+  // alias despite available alias data.
   [[nodiscard]] kbl::result<resolved_path, path_resolve_error>
   resolve_path (ktl::string_view maybe_aliased_path) const;
 
+  // Underlying borrowed property block.
   [[nodiscard]] constexpr const class properties &
   properties () const noexcept
   {
     return m_properties;
   }
 
+  // Cached special '#' properties, decoded on demand while scanning forward.
   [[nodiscard]] constexpr ktl::optional<uint32_t>
   num_address_cells () const
   {
@@ -851,6 +953,10 @@ public:
     return !s.has_value () || s->is_okay ();
   }
 
+  // Translate toward the root through parent-bus ranges. An absent ranges
+  // property stops this implementation's translation and returns the current
+  // address; malformed/nonmatching ranges return nullopt.  An empty ranges
+  // property is an explicit identity step. Root has no parent translation.
   [[nodiscard]] ktl::optional<uint64_t>
   translate_address (uint64_t address) const;
 
@@ -871,6 +977,8 @@ private:
 
       if (name == "status")
         {
+          // nullopt means status was absent (equivalent to okay). Keep a
+          // present but unknown value as UNKNOWN to distinguish these cases.
           status = value.as_status ().value_or (status_property{});
           return;
         }
@@ -910,7 +1018,12 @@ private:
       return val;
     }
 
+    // First property not yet considered for caching. Both ordinary property
+    // searches and special-property lookups advance this frontier, avoiding
+    // repeated decoding of the same cell-count/status properties.
     class properties::iterator next{};
+    // Cached special properties belong to this node; reg/ranges decoders
+    // consult the appropriate parent when an encoding uses parent cells.
     ktl::optional<uint32_t> address{};
     ktl::optional<uint32_t> size{};
     ktl::optional<uint32_t> interrupt{};
@@ -972,9 +1085,12 @@ private:
   mutable cached_properties m_cached_properties{};
 };
 
+// Non-allocating view of a flattened devicetree for low-level environments.
 class devicetree
 {
 private:
+  // Type-erased callback adapter; cast back to the caller's concrete visitor
+  // without a virtual base class or virtual table.
   template <typename ReturnType> class node_visitor
   {
   public:
@@ -1015,11 +1131,17 @@ private:
     void *m_callback;
   };
 
+  // Pre-order callbacks can prune a subtree by returning false. Post-order
+  // callbacks cannot prune a subtree that has already been visited.
   using pre_order_node_visitor = node_visitor<bool>;
   using post_order_node_visitor = node_visitor<void>;
 
 public:
   explicit devicetree () = default;
+  // fdt starts at the binary header; its span bounds the permitted blob size.
+  // When the accessible size is unknown, the upstream interface permits a
+  // SIZE_MAX bound and dereferences only the header-reported blob length.
+  // Callers must still supply accessible storage for the actual encoded blob.
   explicit devicetree (byte_view fdt);
   devicetree (const devicetree &) = default;
   explicit devicetree (ktl::span<const ktl::byte> fdt)
@@ -1036,12 +1158,23 @@ public:
     return m_fdt;
   }
 
+  // Header-reported total size in bytes, rather than the caller's upper bound.
   [[nodiscard]] size_t
   size_bytes () const noexcept
   {
     return m_fdt.size ();
   }
 
+  // Depth-first traversal with callable visitors, without requiring visitor
+  // inheritance. The pre-order signature is
+  //   bool (const node_path &, const property_decoder &).
+  // Returning false skips that node's descendants. The two-visitor form also
+  // invokes a void post-order visitor after the visited node's descendants. A
+  // single-visitor walk performs pre-order traversal only.
+  //
+  // The templated wrapper erases callback types into walk_tree, sharing the
+  // traversal implementation across visitor instantiations. Walker/path/
+  // decoder references are valid only during their corresponding callbacks.
   template <typename Visitor>
   void
   walk (Visitor &&visitor) const
@@ -1067,8 +1200,10 @@ public:
   }
 
 private:
+  // Find the four-byte-aligned end of a flattened block of properties.
   byte_view end_of_property_block (byte_view bytes) const;
 
+  // Name forwarding-reference visitors as lvalues before making adapters.
   template <typename T, typename U>
   void
   walk_internal (T &pre_order_visitor, U &post_order_visitor) const
@@ -1077,6 +1212,7 @@ private:
                post_order_node_visitor (post_order_visitor));
   }
 
+  // Shared traversal body, independent of the caller's concrete visitor types.
   void walk_tree (pre_order_node_visitor pre_order_visitor,
                   post_order_node_visitor post_order_visitor) const;
 
@@ -1087,9 +1223,11 @@ private:
                           bool visit) const;
 
   byte_view m_fdt{};
+  // Flattened structure, property-name strings, and memory reservation blocks.
   byte_view m_struct_block{};
   ktl::string_view m_string_block{};
   byte_view m_mem_rsvmap{};
+  // /aliases properties found during traversal; retained as a borrowed view.
   mutable ktl::optional<properties> m_aliases{};
 };
 

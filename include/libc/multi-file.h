@@ -14,8 +14,10 @@
 #include <ktl/string_view.h>
 #include <libc/stdio.h>
 
-// multi_file broadcasts write calls across multiple FILE* pointers.  Null
+// multi_file broadcasts write calls across multiple FILE* pointers. Null
 // entries are ignored.  multi_file::write always returns `str.size ()`.
+// Short writes and errors from underlying streams are deliberately ignored;
+// the broadcast continues to the remaining streams.
 template <size_t N> class multi_file : public FILE
 {
 public:

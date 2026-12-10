@@ -31,8 +31,8 @@
 namespace acpi_lite
 {
 
-// Translates physical addresses from ACPI tables into readable kernel pointers.
-// Must outlive any acpi_parser constructed with it.
+// Translates physical addresses from ACPI tables into readable kernel
+// pointers. Must outlive any acpi_parser constructed with it.
 class phys_mem_reader
 {
 public:
@@ -47,7 +47,10 @@ class acpi_parser_interface
 public:
   virtual ~acpi_parser_interface () = default;
 
+  // Number of entries in the discovered root table.
   [[nodiscard]] virtual size_t num_tables () const = 0;
+  // Return the indexed table, or nullptr if unavailable or out of range. A
+  // non-null pointer covers at least header->length readable bytes.
   [[nodiscard]] virtual const acpi_sdt_header *
   get_table_at_index (size_t index) const = 0;
 };
@@ -60,6 +63,9 @@ public:
   acpi_parser (const acpi_parser &) = default;
   acpi_parser &operator= (const acpi_parser &) = default;
 
+  // Create a parser using caller-owned mappings. physmem_reader and mapped
+  // table storage must outlive the returned parser. Propagate read errors;
+  // return an error when no valid supported root table can be found.
   static lx::result<acpi_parser> init (phys_mem_reader &physmem_reader,
                                        uintptr_t rsdp_pa);
 
@@ -69,6 +75,7 @@ public:
     return m_rsdp_addr;
   }
 
+  // Print tables to debug output.
   void dump_tables () const;
 
   [[nodiscard]] size_t
@@ -81,6 +88,9 @@ public:
   get_table_at_index (size_t index) const final;
 
 private:
+  // Create a new acpi_parser.
+  //
+  // reader and the supplied rsdt/xsdt storage must outlive the instance.
   acpi_parser (phys_mem_reader &reader, uintptr_t rsdp_addr,
                const acpi_rsdt *rsdt, const acpi_xsdt *xsdt, size_t num_tables,
                uintptr_t root_table_addr) noexcept
@@ -90,6 +100,7 @@ private:
   {
   }
 
+  // Physical address of a root-table entry, or zero for an invalid index.
   [[nodiscard]] uintptr_t get_table_phys_addr (size_t index) const;
 
   phys_mem_reader *m_reader;
@@ -117,6 +128,8 @@ get_table_by_type (const acpi_parser_interface &parser)
     {
       return nullptr;
     }
+  // sizeof(T) is the minimum accepted length, so optional trailing fields must
+  // be omitted from the type when older tables can lack them.
   if (header->length < sizeof (T))
     {
       return nullptr;

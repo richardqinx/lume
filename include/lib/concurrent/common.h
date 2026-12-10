@@ -30,12 +30,31 @@ namespace concurrent
 {
 
 // Memory synchronization strategy for well_defined_copy_{to,from}() and
-// seqlock:
-// - ACQ_REL_OPS: acquire on every atomic load (from) / release on every atomic
+// seqlock: - ACQ_REL_OPS: acquire on every atomic load (from) / release on
+// every atomic
 //   store (to).
 // - FENCE: relaxed atomic loads/stores bracketed by an acquire/release fence.
 // - NONE: relaxed atomic loads/stores only (used when the enclosing seqlock
 //   supplies the fence).
+//
+// FENCE places a release fence before publishing to shared memory, or an
+// acquire fence after reading from it. NONE deliberately supplies no ordering
+// beyond the atomic transfers themselves and is unusual outside an enclosing
+// synchronization protocol. To read several objects in one seqlock transaction
+// with a single acquire fence, place it on the last transfer:
+//
+//   well_defined_copy_from<sync_opt::NONE, alignof(foo)> (
+//       &foo1, &shared_foo1, sizeof (foo1));
+//   well_defined_copy_from<sync_opt::NONE, alignof(foo)> (
+//       &foo2, &shared_foo2, sizeof (foo2));
+//   well_defined_copy_from<sync_opt::NONE, alignof(bar)> (
+//       &bar1, &shared_bar1, sizeof (bar1));
+//   well_defined_copy_from<sync_opt::FENCE, alignof(bar)> (
+//       &bar2, &shared_bar2, sizeof (bar2));
+//
+// For publishing with well_defined_copy_to(), the fence instead belongs on the
+// first transfer. Fixing the final alignment to alignof(bar) also avoids the
+// upstream example's incorrect use of alignof(foo) for a bar object.
 enum class sync_opt
 {
   ACQ_REL_OPS,
@@ -43,6 +62,12 @@ enum class sync_opt
   NONE,
 };
 
+// Tags enable argument-based deduction instead of explicit template syntax:
+//
+//   wrapped.read (destination, SYNC_OPT_FENCE);
+//   wrapped.template read<sync_opt::FENCE> (destination);
+//
+// In generic code the tag form avoids the dependent-call `template` keyword.
 template <sync_opt> struct sync_opt_type
 {
 };

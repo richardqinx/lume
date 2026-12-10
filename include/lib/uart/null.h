@@ -99,6 +99,12 @@ struct driver
              CONFIG_NAME.data ());
   }
 
+  // uart::kernel_driver UartDriver API
+  //
+  // Each method is a template parameterized by an IoProvider type for
+  // accessing the hardware registers so that real driver types can be used
+  // with a mock I/O provider in tests independent of actual hardware access.
+  // The null driver never uses the `io` arguments.
   template <typename IoProvider>
   void
   init (IoProvider &) noexcept
@@ -112,6 +118,7 @@ struct driver
   {
   }
 
+  // return true if write can make forward progress right now.
   template <typename IoProvider>
   [[nodiscard]] bool
   tx_ready (IoProvider &) noexcept
@@ -119,6 +126,9 @@ struct driver
     return true;
   }
 
+  // This is called only when tx_ready() has just returned true. Advance the
+  // iterator at least one and as many as is convenient but not past end,
+  // outputting each character before advancing.
   template <typename IoProvider, typename It1, typename It2>
   auto
   write (IoProvider &, bool, It1, const It2 &end) noexcept
@@ -126,6 +136,7 @@ struct driver
     return end;
   }
 
+  // Poll for an incoming character and return one if there is one.
   template <typename IoProvider>
   [[nodiscard]] ktl::optional<uint8_t>
   read (IoProvider &) noexcept
@@ -133,18 +144,21 @@ struct driver
     return ktl::nullopt;
   }
 
+  // Enable transmit interrupts so interrupt will be called when tx_ready().
   template <typename IoProvider>
   void
   enable_tx_interrupt (IoProvider &) noexcept
   {
   }
 
+  // Enable receive interrupts so interrupt will be called when rx_ready().
   template <typename IoProvider>
   void
   enable_rx_interrupt (IoProvider &) noexcept
   {
   }
 
+  // Set the uart up to deliver interrupts. This is called after init.
   template <typename IoProvider, typename IrqProvider>
   void
   init_interrupt (IoProvider &, IrqProvider &) noexcept

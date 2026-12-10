@@ -35,11 +35,14 @@ namespace acpi_lite
 lx::result<acpi_debug_port_descriptor>
 parse_acpi_dbg2_table (const acpi_dbg2_table &debug_table)
 {
+  // Ensure there is at least one debug port.
   if (debug_table.num_entries < 1)
     {
       return lx::error_result (LX_ERR_NOT_FOUND);
     }
 
+  // read the first device by seeking to |offset| and reading an
+  // acpi_dbg2_device.
   binary_reader reader
       = binary_reader::from_variable_sized_struct (&debug_table);
   if (!reader.skip_bytes (debug_table.offset))
@@ -52,17 +55,20 @@ parse_acpi_dbg2_table (const acpi_dbg2_table &debug_table)
       return lx::error_result (LX_ERR_INTERNAL);
     }
 
+  // Ensure we are a supported type.
   if (device->port_type != ACPI_DBG2_TYPE_SERIAL_PORT
       || device->port_subtype != ACPI_DBG2_SUBTYPE_16550_COMPATIBLE)
     {
       return lx::error_result (LX_ERR_NOT_SUPPORTED);
     }
 
+  // We need at least one register.
   if (device->register_count < 1)
     {
       return lx::error_result (LX_ERR_NOT_SUPPORTED);
     }
 
+  // Get base address.
   reader = binary_reader::from_variable_sized_struct (device);
   if (!reader.skip_bytes (device->base_address_offset))
     {
@@ -75,6 +81,7 @@ parse_acpi_dbg2_table (const acpi_dbg2_table &debug_table)
       return lx::error_result (LX_ERR_INTERNAL);
     }
 
+  // Get length.
   reader = binary_reader::from_variable_sized_struct (device);
   if (!reader.skip_bytes (device->address_size_offset))
     {
@@ -108,6 +115,7 @@ parse_acpi_dbg2_table (const acpi_dbg2_table &debug_table)
 lx::result<acpi_debug_port_descriptor>
 get_debug_port (const acpi_parser_interface &parser)
 {
+  // Find the DBG2 table entry.
   const acpi_dbg2_table *debug_table
       = get_table_by_type<acpi_dbg2_table> (parser);
   if (debug_table == nullptr)

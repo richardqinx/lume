@@ -38,6 +38,7 @@ enumerate_cpu_numa_pairs (
     const kbl::inline_function<void (const acpi_numa_domain &, uint32_t)>
         &callback)
 {
+  // Initialise the domains.
   static constexpr size_t MAX_NUMA_DOMAINS = 10;
   acpi_numa_domain domains[MAX_NUMA_DOMAINS];
   for (uint32_t i = 0; i < MAX_NUMA_DOMAINS; ++i)
@@ -49,6 +50,7 @@ enumerate_cpu_numa_pairs (
       };
     }
 
+  // First find all numa domains.
   binary_reader reader = binary_reader::from_payload_of_struct (srat);
   while (!reader.empty ())
     {
@@ -58,6 +60,7 @@ enumerate_cpu_numa_pairs (
         {
           return LX_ERR_INTERNAL;
         }
+      // Ignore anything not ACPI_SRAT_TYPE_MEMORY_AFFINITY.
       if (sub_header->type != ACPI_SRAT_TYPE_MEMORY_AFFINITY)
         {
           continue;
@@ -71,10 +74,12 @@ enumerate_cpu_numa_pairs (
         {
           continue;
         }
+      // Ensure proximity domain is valid.
       if (mem->proximity_domain >= MAX_NUMA_DOMAINS)
         {
           return LX_ERR_NOT_SUPPORTED;
         }
+      // Ensure we haven't seen too many entries for this domain.
       auto &domain = domains[mem->proximity_domain];
       if (domain.memory_count >= ACPI_MAX_NUMA_REGIONS)
         {
@@ -88,6 +93,7 @@ enumerate_cpu_numa_pairs (
           = { .base_address = base, .length = length };
     }
 
+  // Then visit all cpu APIC IDs and provide the accompanying numa region.
   reader = binary_reader::from_payload_of_struct (srat);
   while (!reader.empty ())
     {
@@ -109,6 +115,7 @@ enumerate_cpu_numa_pairs (
             {
               continue;
             }
+          // Ensure the domain is in bounds.
           uint32_t domain = cpu->proximity_domain ();
           if (domain >= MAX_NUMA_DOMAINS)
             {
@@ -129,6 +136,7 @@ enumerate_cpu_numa_pairs (
             {
               continue;
             }
+          // Ensure it is in bounds.
           uint32_t domain = cpu->proximity_domain;
           if (domain >= MAX_NUMA_DOMAINS)
             {
@@ -147,6 +155,7 @@ enumerate_cpu_numa_pairs (
     const kbl::inline_function<void (const acpi_numa_domain &, uint32_t)>
         &callback)
 {
+  // Get the srat table.
   const acpi_srat_table *srat = get_table_by_type<acpi_srat_table> (parser);
   if (srat == nullptr)
     {

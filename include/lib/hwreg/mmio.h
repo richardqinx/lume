@@ -32,11 +32,18 @@
 namespace hwreg
 {
 
-// MMIO IoProvider for register_base::read_from () / write_to ().
-// When ForcedAccessType is void (register_mmio), offsets are in bytes and
-// accesses use the register's native IntType.  When ForcedAccessType is an
-// integer type (e.g., uint32_t), offsets are scaled by sizeof(ForcedAccessType)
-// and all accesses are performed at ForcedAccessType width.
+// This can be passed to read_from and write_to methods. The register_addr
+// object holds an offset from an MMIO base address stored in this object.
+//
+// The template parameter defines a type meant to be used for MMIO operations
+// (read/write). This implies that values are casted to and from
+// |ForcedAccessType|. This affects register offsets as well, since offsets
+// will be scaled with by
+// |sizeof(ForcedAccessType)|.
+//
+// |ForcedAccessType = void| is a special case where unscaled and unconstrained MMIO operations are
+// performed; that is no casting is performed between types and no scaling is
+// applied to the offsets.
 template <typename ForcedAccessType = void> class register_mmio_scaled
 {
 public:
@@ -50,6 +57,9 @@ public:
   {
   }
 
+  // write |val| to the |sizeof(IntType)| byte field located |offset| bytes
+  // from
+  // |base()|.
   template <typename IntType>
   void
   write (IntType val, uint32_t offset) const noexcept
@@ -59,6 +69,9 @@ public:
                 mmio_ptr<io_type<IntType>> (offset));
   }
 
+  // read the value of the |sizeof(IntType)| byte field located |offset| bytes
+  // from
+  // |base()|.
   template <typename IntType>
   [[nodiscard]] IntType
   read (uint32_t offset) const noexcept

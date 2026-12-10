@@ -40,12 +40,15 @@ namespace
 {
 
 constexpr uint32_t FDT_MAGIC = 0xd00dfeedU;
+// The structure block tokens, named as in the spec for clarity.
 constexpr uint32_t FDT_BEGIN_NODE = 0x00000001U;
 constexpr uint32_t FDT_END_NODE = 0x00000002U;
 constexpr uint32_t FDT_PROP = 0x00000003U;
 constexpr uint32_t FDT_NOP = 0x00000004U;
 constexpr uint32_t FDT_END = 0x00000009U;
 
+// Flattened-format header; offsets are relative to the beginning of the blob.
+// See the Devicetree v0.3 specification, "Header".
 struct fdt_header
 {
   uint32_t magic;
@@ -60,12 +63,14 @@ struct fdt_header
   uint32_t size_dt_struct;
 };
 
+// https://devicetree-specification.readthedocs.io/en/v0.3/flattened-format.html#lexical-structure
 struct fdt_property
 {
   uint32_t len;
   uint32_t nameoff;
 };
 
+// Structure block tokens are 4-byte aligned.
 inline size_t
 struct_block_align (size_t x) noexcept
 {
@@ -93,8 +98,10 @@ read_big_endian_u64 (byte_view bytes)
 
 struct property_block_contents
 {
+  // The underlying property value.
   byte_view value;
   uint32_t name_offset;
+  // The 4-byte aligned tail of the property block view after the value.
   byte_view tail;
 };
 
@@ -155,6 +162,8 @@ properties::iterator::operator++ ()
 {
   m_position = read_property_block (m_position).tail;
 
+  // A property block might be followed by no-op tokens; seek past them if so
+  // and, space provided, stop just after the next property token.
   while (!m_position.empty ())
     {
       const auto [token, tail] = read_big_endian_u32 (m_position);
@@ -229,12 +238,14 @@ property_decoder::translate_address (uint64_t address) const
     }
 
   const auto ranges_prop = parent ()->find_property ("ranges");
+  // No more translations are possible.
   if (!ranges_prop.has_value ())
     {
       return address;
     }
 
   const auto ranges = ranges_prop->as_ranges (*parent ());
+  // We can't translate if we fail to parse.
   if (!ranges.has_value ())
     {
       return ktl::nullopt;
@@ -385,6 +396,7 @@ void
 devicetree::walk_tree (pre_order_node_visitor pre_order_visitor,
                        post_order_node_visitor post_order_visitor) const
 {
+  // |path| will point to stack-owned Nodes as we recurse.
   node_path path;
   byte_view unprocessed = m_struct_block;
   while (!unprocessed.empty ())
@@ -408,6 +420,8 @@ devicetree::walk_tree (pre_order_node_visitor pre_order_visitor,
     }
 }
 
+// Recursively walks a subtree and returns its unprocessed tail. It should be
+// invariant that the subtree begins just after the FDT_BEGIN_NODE token.
 byte_view
 devicetree::walk_subtree (byte_view subtree, node_path *path,
                           property_decoder *parent,
@@ -425,6 +439,8 @@ devicetree::walk_subtree (byte_view subtree, node_path *path,
   const ktl::string_view name (
       reinterpret_cast<const char *> (unprocessed.data ()), name_len);
 
+  // path borrows this stack node only until unwind_path pops it. The scope
+  // guard is destroyed first, so no node reference escapes its lifetime.
 #pragma GCC diagnostic push
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 13
 #pragma GCC diagnostic ignored "-Wdangling-pointer"
@@ -436,6 +452,7 @@ devicetree::walk_subtree (byte_view subtree, node_path *path,
 
   unprocessed = unprocessed.subspan (struct_block_align (name_len + 1));
 
+  // Seek past all no-op tokens and properties.
   byte_view props_block = unprocessed;
   property_decoder decoder;
 
@@ -451,13 +468,15 @@ devicetree::walk_subtree (byte_view subtree, node_path *path,
           unprocessed = end_of_property_block (tail);
           continue;
         case FDT_END_NODE:
-          break;
         default:
           break;
         }
       break;
     }
 
+  // Recall that it is a simplifying assumption of properties that it must be
+  // instantiated with a block that is either empty or that which begins just
+  // after a property token.
   props_block
       = props_block.subspan (0, props_block.size () - unprocessed.size ());
 
@@ -479,16 +498,19 @@ devicetree::walk_subtree (byte_view subtree, node_path *path,
             }
           break;
         }
+      // Decode only this node's property block; parent decoders remain alive
+      // on the recursion stack throughout the subtree walk.
       ::new (&decoder) property_decoder (
           parent, properties (props_block, m_string_block), m_aliases);
-      constexpr ktl::string_view ALIAS_NODE_PATH = "/aliases";
-      if (!m_aliases.has_value () && *path == ALIAS_NODE_PATH)
+      constexpr ktl::string_view alias_node_path = "/aliases";
+      if (!m_aliases.has_value () && *path == alias_node_path)
         {
           m_aliases.emplace (decoder.properties ());
         }
       visit = call (pre_order_visitor);
     }
 
+  // Walk all subtrees of |node|.
   while (!unprocessed.empty ())
     {
       const auto [token, tail] = read_big_endian_u32 (unprocessed);
@@ -503,7 +525,6 @@ devicetree::walk_subtree (byte_view subtree, node_path *path,
                               post_order_visitor, visit);
           continue;
         case FDT_END_NODE:
-          break;
         default:
           break;
         }
@@ -532,10 +553,10 @@ using raw_rsvmap_entry = ktl::array<uint64_t, 2>;
 void
 memory_reservations::iterator::normalize ()
 {
-  constexpr raw_rsvmap_entry END_MARKER{};
+  constexpr raw_rsvmap_entry end_marker{};
   if (m_mem_rsvmap.size () < sizeof (raw_rsvmap_entry)
       || *reinterpret_cast<const raw_rsvmap_entry *> (m_mem_rsvmap.data ())
-             == END_MARKER)
+             == end_marker)
     {
       *this = iterator{};
     }
@@ -566,6 +587,7 @@ status_property::create (ktl::optional<ktl::string_view> prop_value)
       return ktl::nullopt;
     }
 
+  // Some older firmware may use "ok" instead of "okay".
   if (*prop_value == "okay" || *prop_value == "ok")
     {
       return status_property (status::OKAY);
@@ -586,6 +608,7 @@ status_property::create (ktl::optional<ktl::string_view> prop_value)
       return status_property (status::FAIL_WITH_CODE, prop_value->substr (5));
     }
 
+  // Any other value is considered a bad state.
   return ktl::nullopt;
 }
 

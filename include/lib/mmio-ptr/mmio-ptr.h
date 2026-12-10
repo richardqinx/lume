@@ -42,6 +42,19 @@
 //   MMIO_PTR volatile uint32_t *reg = ...;
 //   uint32_t v = mmio_read32 (reg);
 //   mmio_write32 (v | 1u, reg);
+//
+// The qualifier can precede or follow the pointed-to type; these are equal:
+//   MMIO_PTR const uint8_t *buffer;
+//   const MMIO_PTR uint8_t *buffer2;
+//   const uint8_t MMIO_PTR *buffer3;
+//
+// Direct access such as `value = *buffer` diagnoses a noderef violation under
+// Clang. Use `value = mmio_read8 (buffer)` instead. C++ overloads retain
+// pointer arguments: forming a reference would itself dereference a noderef
+// pointer, even when a reference might normally express non-nullability.
+// The address-space number is arbitrary; it only needs to be distinct from
+// other address-space qualifiers in this program. GCC does not implement the
+// qualifier checks here, so MMIO_PTR expands to nothing with GCC.
 #ifdef __clang__
 #define MMIO_PTR __attribute__ ((noderef, address_space (100)))
 #else
@@ -49,6 +62,11 @@
 #endif
 
 #ifdef __aarch64__
+
+// Linux/ARM64 KVM does not emulate writeback forms of MMIO loads/stores. Such
+// forms need software assistance from the hypervisor, and a compiler may
+// otherwise select them. Inline assembly forces non-writeback accesses to
+// minimize the demands on the hypervisor.
 
 MMIO_PTR_NONNULL ((2))
 static inline void
@@ -118,8 +136,12 @@ MMIO_PTR_NONNULL ((1))
 static inline uint32_t
 mmio_read32 (MMIO_PTR const volatile uint32_t *buffer)
 {
-  // Use a 64-bit output operand with %w0 so the compiler does not assume
-  // buggy hypervisors/secure monitors cleared the upper 32 bits.
+  // %w0 selects the 32-bit register, which should clear its upper half. Buggy
+  // hypervisors or secure monitors have left the upper bits intact. A uint32_t
+  // output would let the compiler assume those bits were already zero and omit
+  // widening in callers. A uint64_t output instead leaves
+  // those bits unknown to the compiler; the explicit narrowing on return
+  // masks them off, often for free through a later move from w<n>.
   uint64_t data;
   __asm__ volatile ("ldr %w0, %1"
                     : "=r"(data)
@@ -141,6 +163,10 @@ mmio_read64 (MMIO_PTR const volatile uint64_t *buffer)
 }
 
 #elif defined(__x86_64__) || defined(__i386__)
+
+// Some Linux/x86 KVM versions cannot emulate MMIO stores from vector
+// registers. Inline assembly restricts accesses to simple integer mov
+// instructions, rather than allowing the compiler to choose vector stores.
 
 MMIO_PTR_NONNULL ((2))
 static inline void

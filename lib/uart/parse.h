@@ -18,7 +18,8 @@
  *
  * Adapted from Fuchsia Zircon's lib/uart/parse.h (BSD-style license).
  */
-// Comma-separated integer parser/formatter for UART boot configuration strings.
+// Comma-separated integer parser/formatter for UART boot configuration
+// strings.
 
 #ifndef LIB_UART_PARSE_H
 #define LIB_UART_PARSE_H
@@ -35,6 +36,12 @@
 namespace uart::internal
 {
 
+// parse_config a comma-separated list of integers of the form
+// `,1,2,3,...,1000`, where the list must begin with a comma.
+//
+// Input integers may be decimal (42), hexadecimal (0x2a) or octal (052).
+//
+// Returns the number of elements parsed from the string.
 template <typename... Uint>
 size_t
 parse_ints (ktl::string_view str, Uint *...args)
@@ -48,6 +55,10 @@ parse_ints (ktl::string_view str, Uint *...args)
         }
       str.remove_prefix (1);
 
+      // parse_config the leading sign and 0x (hex) or 0 (octal) indicator. Note
+      // that strtoul would do this with base=0, but doing it ahead of time
+      // allows us to trim leading zeros from the string so that we can always
+      // use a small buffer for the NUL-terminated copy of the digits to parse.
       bool negative = false;
       if ((str[0] == '-' || str[0] == '+') && str.size () > 1)
         {
@@ -80,9 +91,12 @@ parse_ints (ktl::string_view str, Uint *...args)
         }
       if (end == 0)
         {
+          // The comma was followed by a non-numerical character.
           return 0;
         }
 
+      // Since leading zeros were removed, any string of digits that doesn't fit
+      // in this buffer would be an integer that overflows the type anyway.
       ktl::array<char, 32> buf{};
       if (end < buf.size ())
         {

@@ -31,12 +31,14 @@ namespace affine
 namespace
 {
 
+// Calculates the greatest common divisor (factor) of two values.
 template <typename T>
 T
 binary_gcd (T a, T b) noexcept
 {
   LX_DEBUG_ASSERT (a != 0 && b != 0);
 
+  // Remove and count the common factors of two before Euclid subtraction.
   uint8_t twos = 0;
   for (; ((a | b) & 1) == 0; ++twos)
     {
@@ -44,6 +46,8 @@ binary_gcd (T a, T b) noexcept
       b >>= 1;
     }
 
+  // Get rid of the non-common factors of 2 in a. a is non-zero, so this
+  // terminates.
   while ((a & 1) == 0)
     {
       a >>= 1;
@@ -51,10 +55,13 @@ binary_gcd (T a, T b) noexcept
 
   do
     {
+      // Get rid of the non-common factors of 2 in b. b is non-zero, so this
+      // terminates.
       while ((b & 1) == 0)
         {
           b >>= 1;
         }
+      // Apply the Euclid subtraction method.
       if (a > b)
         {
           ktl::swap (a, b);
@@ -63,9 +70,12 @@ binary_gcd (T a, T b) noexcept
     }
   while (b != 0);
 
+  // Restore the common power of two to the odd greatest common divisor.
   return static_cast<T> (a << twos);
 }
 
+// Scale an unsigned magnitude by a 32-bit ratio, rounding as RoundDir selects.
+// Clamp to OverflowLimit64 instead of producing an overflowing result.
 template <ratio::round RoundDir, uint64_t OverflowLimit64>
 uint64_t
 scale_uint64 (uint64_t value, uint32_t numerator,
@@ -75,21 +85,32 @@ scale_uint64 (uint64_t value, uint32_t numerator,
                  || RoundDir == ratio::round::DOWN);
   constexpr uint64_t low_32_bits = 0xFFFFFFFFULL;
 
+  // Products of numerator and the high/low halves of value form a 96-bit
+  // intermediate, without requiring a compiler-specific 128-bit type.
   uint64_t high = static_cast<uint64_t> (numerator) * (value >> 32U);
   uint64_t low = static_cast<uint64_t> (numerator) * (value & low_32_bits);
 
+  // Ignoring overflow and remainder, the result we want is: ((high << 32) +
+  // low) / denominator. Move the high end of low into the low end of high.
   high += low >> 32U;
   low &= low_32_bits;
 
+  // Ignoring overflow and remainder, the result we want is still: ((high <<
+  // 32) + low) / denominator. Compute the divmod of high/D
   uint64_t high_q = high / denominator;
   uint64_t high_r = high % denominator;
 
+  // if high_q is larger than the overflow limit, then we can just get out now.
+  // The overflow limit will be different depending on whether we are scaling a
+  // non-negative number (0x7FFFFFFF) or a negative number (0x80000000)
   constexpr uint64_t overflow_limit_32 = OverflowLimit64 >> 32U;
   if (high_q > overflow_limit_32)
     {
       return OverflowLimit64;
     }
 
+  // The remainder of high/D are the high bits of low. Or them in, and do the
+  // divmod for the low portion
   low |= high_r << 32U;
 
   const uint64_t low_q = low / denominator;
@@ -164,8 +185,24 @@ ratio::product (uint32_t a_numerator, uint32_t a_denominator,
     {
       LX_ASSERT (exact_mode == exact::NO);
 
+      // Try to find the best approximation of the ratio that we can. Our
+      // approach is as follows. Figure out the number of bits to the right we
+      // need to shift the numerator and denominator, rounding up or down in the
+      // process, such that the result can be reduced to fit into 32 bits.
+      //
+      // This approach tends to beat out a just-shift-until-it-fits approach, as
+      // well as an always-shift-then-reduce approach, but _none_ of these
+      // approaches always finds the best solution.
+      //
+      // TODO(johngro) : figure out if it is reasonable to actually compute the
+      // best solution. Alternatively, consider implementing a "just shift until
+      // it fits" solution if the approximate results are good enough.
+      //
       for (uint32_t i = 1; i <= 32; ++i)
         {
+          // Produce a version of the numerator and denominator which have each
+          // been divided by 2^i, rounding up/down as appropriate (instead of
+          // truncating).
           uint64_t rounded_numerator
               = (numerator + (uint64_t{ 1 } << (i - 1))) >> i;
           uint64_t rounded_denominator
@@ -173,6 +210,8 @@ ratio::product (uint32_t a_numerator, uint32_t a_denominator,
 
           if (rounded_denominator == 0)
             {
+              // product is larger than we can represent. return the largest value we
+              // can represent.
               *product_numerator = ktl::numeric_limits<uint32_t>::max ();
               *product_denominator = 1;
               return;
@@ -180,6 +219,7 @@ ratio::product (uint32_t a_numerator, uint32_t a_denominator,
 
           if (rounded_numerator == 0)
             {
+              // product is smaller than we can represent. return 0.
               *product_numerator = 0;
               *product_denominator = 1;
               return;
@@ -208,6 +248,7 @@ ratio::scale (int64_t value, uint32_t numerator, uint32_t denominator) noexcept
 
   if (value >= 0)
     {
+      // limit == 0x7FFFFFFFFFFFFFFF
       constexpr uint64_t limit
           = static_cast<uint64_t> (ktl::numeric_limits<int64_t>::max ());
       constexpr ratio::round round_dir
@@ -219,6 +260,20 @@ ratio::scale (int64_t value, uint32_t numerator, uint32_t denominator) noexcept
           static_cast<uint64_t> (value), numerator, denominator));
     }
 
+  // limit == 0x8000000000000000
+  //
+  // Note: We are attempting to pass the unsigned distance from zero into our
+  // scale_uint64 function. In the case of negative numbers, we pass the
+  // two's complement into the scale function, and then flip the sign again
+  // on the way out.
+  //
+  // We are taking the advantage of the fact that the two's complement of min
+  // is itself for any signed integer type, and that casting this value to an
+  // unsigned integer of the same size properly produces the original value's
+  // distance from zero. Clamping the limit to the distance of min from zero
+  // means that saturated results will likewise get properly flipped back to
+  // min during the return.
+  //
   constexpr uint64_t limit
       = static_cast<uint64_t> (ktl::numeric_limits<int64_t>::min ());
   constexpr ratio::round round_dir
@@ -230,9 +285,11 @@ ratio::scale (int64_t value, uint32_t numerator, uint32_t denominator) noexcept
       -static_cast<uint64_t> (value), numerator, denominator));
 }
 
+// Explicit instantiation of the two supported types of ratio::reduce
 template void ratio::reduce<uint32_t> (uint32_t *, uint32_t *) noexcept;
 template void ratio::reduce<uint64_t> (uint64_t *, uint64_t *) noexcept;
 
+// Explicit instantiation of the 4 supported types of ratio::scale
 template int64_t ratio::scale<ratio::round::DOWN> (int64_t, uint32_t,
                                                    uint32_t) noexcept;
 template int64_t ratio::scale<ratio::round::UP> (int64_t, uint32_t,

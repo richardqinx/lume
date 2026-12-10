@@ -29,6 +29,10 @@
 namespace uart
 {
 
+// Rx IRQ Handler's will be provided an instance of this class, providing the
+// thread requirements for calling each of the supported APIs. The
+// synchronization cannot be enforced directly as a protected object since the
+// `Lock` encompasses more than the uart itself in some environments.
 template <typename Lock, typename Reader, typename Disabler> class rx_interrupt
 {
 public:
@@ -38,18 +42,25 @@ public:
   {
   }
 
+  // Returns characters from performing one read operation from the uart.
   auto
   read_char () TA_REQ (m_lock)
   {
     return m_reader ();
   }
 
+  // Mask RX IRQ and terminate the loop, even if we could still read more
+  // characters from the uart. Usually means that the buffer where characters
+  // are being written is full.
   auto
   disable_interrupt () TA_REQ (m_lock)
   {
     return m_disabler ();
   }
 
+  // In some cases it is desirable to control the locking sequence. Some of
+  // these cases involve making sure certain TOCTOU operations do not leave the
+  // uart in an invalid state.
   Lock &
   lock () noexcept TA_RET_CAP (m_lock)
   {
@@ -62,6 +73,10 @@ private:
   Disabler m_disabler;
 };
 
+// Tx IRQ Handler's will be provided an instance of this class, providing the
+// thread requirements for calling each of the supported APIs. The
+// synchronization cannot be enforced directly as a protected object since the
+// `Lock` encompasses more than the uart itself in some environments.
 template <typename Lock, typename Waiter, typename Disabler> class tx_interrupt
 {
 public:
@@ -70,12 +85,17 @@ public:
   {
   }
 
+  // Notifies blocked threads, that there is space available in the uart TX
+  // Fifo.
   auto
   notify () TA_EXCL (m_lock)
   {
     return m_waiter.wake ();
   }
 
+  // Disables TX IRQ, usually done when the TX HW Fifo is not empty, such that
+  // we can efficiently write larger chunks of data without having to block on
+  // individual characters.
   auto
   disable_interrupt () TA_REQ (m_lock)
   {

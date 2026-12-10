@@ -34,7 +34,9 @@ namespace
 
 struct encoded_size
 {
+  // All numbers before the first '.'.
   ktl::string_view integral;
+  // All numbers after the first '.'.
   ktl::string_view fractional;
   size_unit unit = size_unit::BYTES;
   uint64_t scale = 1;
@@ -55,6 +57,7 @@ process_formatted_string (ktl::string_view formatted) noexcept
           toupper (static_cast<unsigned char> (formatted.back ())));
       formatted.remove_suffix (1);
 
+      // Look for the unit.
       switch (encoded.unit)
         {
         case size_unit::BYTES:
@@ -86,6 +89,7 @@ process_formatted_string (ktl::string_view formatted) noexcept
   size_t split_at = formatted.find ('.');
   encoded.integral = formatted;
 
+  // Adjust substrings for presence of decimal values.
   if (split_at != ktl::string_view::npos)
     {
       encoded.integral = formatted.substr (0, split_at);
@@ -95,6 +99,7 @@ process_formatted_string (ktl::string_view formatted) noexcept
           return ktl::nullopt;
         }
       encoded.fractional = formatted.substr (split_at);
+      // "A.[unit]" with A being digit is still invalid.
       if (encoded.fractional.empty ())
         {
           return ktl::nullopt;
@@ -172,6 +177,16 @@ parse_size_bytes (ktl::string_view formatted_bytes) noexcept
 
   base_10 = 1;
   uint64_t carry = 0;
+  // This loop provides software division, because for the larger units its is
+  // quite possible to overflow when doing the scaling of the mantissa. if one
+  // were to use the naive approach:
+  //  * let m be the mantissa as an integer.
+  //  * k the length of the mantissa.
+  //  * u the scaling factor of the provided unit.
+  //
+  // The number of bytes encoded in the mantissa, can be calculated as:
+  //     |m * u / 10^(k)|
+  // The problem arises when |m| * |u| exceeds the capacity of 64 bits.
   uint64_t fractional = 0;
   for (char digit : encoded->fractional)
     {
@@ -190,15 +205,21 @@ parse_size_bytes (ktl::string_view formatted_bytes) noexcept
         {
           return ktl::nullopt;
         }
+      // Bring the carry from 10^-(i - 1) bytes to 10^-(i) bytes.
       carry = 10 * carry + (scaled_value % base_10);
+      // Try to consume any part of the accumulated carry.
       uint64_t consumed_carry = carry / base_10;
       if (__builtin_add_overflow (fractional, consumed_carry, &fractional))
         {
           return ktl::nullopt;
         }
+      // Adjust the units back again.
       carry %= base_10;
     }
 
+  // At this point there should be no carry left, unless we were given a value
+  // that is not byte aligned (Y.X bytes) where X is non zero, after applying
+  // the proper scaling.
   if (carry != 0)
     {
       return ktl::nullopt;
@@ -220,6 +241,8 @@ namespace
 size_t
 rounding_divide (size_t n, size_t d) noexcept
 {
+  // if `n` is half way to the next multiple of `d`, we want to round up.
+  // Otherwise, we truncate.
   bool round_up = ((n % d) >= (d / 2));
   return n / d + (round_up ? 1 : 0);
 }
@@ -234,6 +257,7 @@ format_size_fixed (char *str, size_t str_size, size_t bytes, char unit)
 
   if (str_size == 0)
     {
+      // Even if NULL.
       return str;
     }
   LX_DEBUG_ASSERT (str != nullptr);
@@ -252,6 +276,15 @@ format_size_fixed (char *str, size_t str_size, size_t bytes, char unit)
       size_t divisor = 1;
       bool retry = false;
 
+      // if we have a fixed (non-zero) unit, divide until we hit it.
+      //
+      // Otherwise, divide until we reach a unit that can express the value with 4
+      // or fewer whole digits. - if we can express the value without a fraction
+      // (it's a whole
+      //   kibi/mebi/gibibyte), use the largest possible unit (e.g., favor
+      //   "1M" over "1024k").
+      // - Otherwise, favor more whole digits to retain precision (e.g.,
+      //   favor "1025k" or "1025.0k" over "1.0M").
       while (unit != 0
                  ? UNITS[ui] != unit
                  : (bytes >= 10000 || (bytes != 0 && (bytes & 1023) == 0)))
@@ -259,6 +292,8 @@ format_size_fixed (char *str, size_t str_size, size_t bytes, char unit)
           ++ui;
           if (ui >= NUM_UNITS)
             {
+              // We probably got an unknown unit. Fall back to a natural unit, but
+              // leave a hint that something's wrong.
               LX_DEBUG_ASSERT (str_size > 1);
               *str++ = '?';
               --str_size;
@@ -276,17 +311,28 @@ format_size_fixed (char *str, size_t str_size, size_t bytes, char unit)
           continue;
         }
 
+      // if the chosen divisor divides the input value evenly, don't print out a
+      // fractional part.
       if (orig_bytes % divisor == 0)
         {
           snprintf (str, str_size, "%zu%c", bytes, UNITS[ui]);
           return orig_str;
         }
 
+      // We don't have an exact number, so print one unit of precision.
+      //
+      // Ideally we could just calculate:
+      //
+      //   sprintf("%0.1f\n", (double)orig_bytes / divisor)
+      //
+      // but want to avoid floating point. Instead, we separately calculate the two
+      // parts using integer arithmetic.
       size_t int_part = orig_bytes / divisor;
       size_t fractional_part
           = rounding_divide ((orig_bytes % divisor) * 10, divisor);
       if (fractional_part >= 10)
         {
+          // the fractional part rounded up to 10: carry it over to the integer part.
           fractional_part = 0;
           ++int_part;
         }

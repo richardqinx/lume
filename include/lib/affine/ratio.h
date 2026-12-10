@@ -18,7 +18,8 @@
  *
  * Adapted from Fuchsia Zircon's lib/affine/ratio.h (BSD-style license).
  */
-// Floating-point-free 32-bit rational scaling for int64_t values (e.g. ticks/ns).
+// Floating-point-free 32-bit rational scaling for int64_t values (e.g.
+// ticks/ns).
 
 #ifndef AFFINE_RATIO_H
 #define AFFINE_RATIO_H
@@ -31,7 +32,8 @@ namespace affine
 {
 
 // Represents an unsigned 32-bit rational factor (numerator / denominator) for
-// exact or saturating integer scaling of int64_t values without floating point.
+// exact or saturating integer scaling of int64_t values without floating
+// point.
 class ratio
 {
 public:
@@ -59,17 +61,20 @@ public:
   static constexpr int64_t UNDERFLOW_VALUE
       = ktl::numeric_limits<int64_t>::min ();
 
-  // Reduces *numerator / *denominator by their GCD (uint32_t and uint64_t).
+  // Reduces the ratio of N/D
+  //
+  // Defined only for uint32_t and uint64_t
   template <typename T>
   static void reduce (T *numerator, T *denominator) noexcept;
 
+  // reduce the ratio instance, in-place.
   void
   reduce () noexcept
   {
     reduce (&m_numerator, &m_denominator);
   }
 
-  // Computes (a_num / a_den) * (b_num / b_den).  If `exact_mode == exact::YES`,
+  // Computes (a_num / a_den) * (b_num / b_den). If `exact_mode == exact::YES`,
   // asserts when the reduced result does not fit in 32 bits.
   static void product (uint32_t a_numerator, uint32_t a_denominator,
                        uint32_t b_numerator, uint32_t b_denominator,
@@ -77,7 +82,9 @@ public:
                        uint32_t *product_denominator,
                        exact exact_mode = exact::YES) noexcept;
 
-  // Computes `value * numerator / denominator` with saturation on overflow.
+  // Produces the product of a 32 bit ratio and the int64_t as an int64_t.
+  // Returns a saturated value (either OVERFLOW_VALUE or UNDERFLOW_VALUE) on
+  // overflow/underflow.
   template <round RoundBehavior = round::DOWN>
   [[nodiscard]] static int64_t scale (int64_t value, uint32_t numerator,
                                       uint32_t denominator) noexcept;

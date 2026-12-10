@@ -27,6 +27,9 @@
 namespace acpi_lite
 {
 
+// Write the signature into the given buffer.
+//
+// buffer must have a length of at least 5.
 void
 acpi_signature::write_to_buffer (char *buffer) const noexcept
 {

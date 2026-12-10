@@ -25,6 +25,14 @@
 
 #include <lib/mmio-ptr/mmio-ptr.h>
 
+// Convert an ordinary pointer explicitly for mock-driver MMIO accesses:
+//
+//   void check_buffer (uint8_t *buffer)
+//   {
+//     MMIO_PTR uint8_t *value_ptr = fake_mmio_ptr (buffer);
+//     // Use the MMIO API even when the backing storage is ordinary RAM.
+//     uint8_t value = mmio_read8 (&value_ptr[2]);
+//   }
 template <typename T>
 constexpr inline MMIO_PTR auto *
 fake_mmio_ptr (T *ptr) noexcept

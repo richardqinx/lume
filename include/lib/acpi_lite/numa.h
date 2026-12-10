@@ -34,12 +34,14 @@ namespace acpi_lite
 
 inline constexpr uint8_t ACPI_MAX_NUMA_REGIONS = 5;
 
+// A region of memory associated with a NUMA domain.
 struct acpi_numa_region
 {
   uint64_t base_address;
   uint64_t length;
 };
 
+// One proximity domain, with a bounded collection of its memory regions.
 struct acpi_numa_domain
 {
   acpi_numa_region memory[ACPI_MAX_NUMA_REGIONS];

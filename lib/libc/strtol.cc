@@ -86,9 +86,16 @@ strtol (const char *nptr, char **endptr, int base)
     }
 
   /*
-   * Compute the cutoff value between legal numbers and illegal
-   * numbers.  Set `any` if any digits were consumed; make it negative
-   * to indicate overflow.
+   * Compute the cutoff between legal and overflowing values: the largest
+   * legal magnitude divided by the base. Above cutoff, another digit must
+   * overflow; at cutoff, cutlim decides whether the last digit is legal.
+   * For 32-bit long and base 10, cutoff is 214748364 and cutlim is 7 for
+   * positive values or 8 for negative values. The negative accumulation
+   * below represents LONG_MIN without first forming its positive magnitude.
+   *
+   * Set `any` if any digits were consumed; make it negative on overflow.
+   * Continue consuming digits after overflow, then return the saturated
+   * endpoint. Lume's freestanding version does not set errno.
    */
   cutoff = neg ? LONG_MIN : LONG_MAX;
   cutlim = static_cast<int> (cutoff % base);

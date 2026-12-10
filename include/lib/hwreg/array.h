@@ -34,10 +34,22 @@
 namespace hwreg
 {
 
-// IoProvider backed by a ktl::span of ElementType (e.g., page table entries).
-// The hwreg `offset` argument is used as an element index into the span.
+// An hwreg::array_io is an IoProvider for use with "bitfields.h" types that
+// simply holds a ktl::span of the underlying integer type and does normal
+// memory access on it. This can be either a fixed-size or a dynamic span. The
+// `offset` arguments to the hwreg API methods are used as the index into the
+// span. The templated methods require that the type parameter in the access
+// (i.e. the underlying type of the given hwreg type) be exactly ElementType.
 //
-// Example:
+// For example:
+//   using page_table_io
+//       = hwreg::array_io<page_table_entry::value_type, 512>;
+//   page_table_io io{page_table_array};
+//   auto pte = page_table_entry::get (pfn);
+//   pte.set_p (false);
+//   pte.write_to (&io);
+//
+// With class template argument deduction:
 //   hwreg::array_io io{ktl::span (pt_entries)};
 //   pte_reg::get (idx).read_from (&io).set_valid (1).write_to (&io);
 template <typename ElementType, size_t ElementCount = ktl::dynamic_extent,
@@ -94,10 +106,12 @@ template <typename ElementType, size_t ElementCount>
 array_io (ktl::span<ElementType, ElementCount>)
     -> array_io<ElementType, ElementCount>;
 
-// Like array_io, but accesses span elements through ktl::atomic_ref with
-// the given MemoryOrder.
+// hwreg::atomic_array<MemoryOrder>::io<...> is like hwreg::array_io<...> but
+// it uses ktl::atomic_ref load and store methods with the MemoryOrder argument
+// to access the elements in the span.
 template <ktl::memory_order MemoryOrder> struct atomic_array
 {
+  // This can't just be an alias since then it couldn't have a deduction guide.
   template <typename ElementType, size_t ElementCount = ktl::dynamic_extent>
   struct io : public array_io<
                   ElementType, ElementCount,
@@ -112,7 +126,12 @@ template <ktl::memory_order MemoryOrder> struct atomic_array
   io (ktl::span<ElementType, ElementCount>) -> io<ElementType, ElementCount>;
 };
 
-// Storage aligned to its whole table size, producing array_io / atomic_io.
+// Convenience type for an array that's naturally-aligned to its whole size.
+// It's zero-initialized if declared or used with new (e.g. placement new). It
+// will usually be used via pointers to pre-existing aligned memory such as a
+// page table. The main purpose of the type is to manufacture array_io or
+// atomic_array<MemoryOrder>::io accessors for using elements as the underlying
+// integer type for hwreg register types.
 template <typename ElementType, size_t ElementCount>
 struct aligned_table_storage
 {

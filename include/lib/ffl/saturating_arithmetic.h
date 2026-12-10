@@ -32,10 +32,13 @@
 namespace ffl
 {
 
+// Tag type to specify the result type of saturating arithmetic functions.
 template <typename Result> struct result_as_type
 {
 };
 
+// Provides an instance of the tag type above to streamline function call
+// expressions.
 template <typename Result>
 inline constexpr auto RESULT_AS = result_as_type<Result>{};
 
@@ -49,6 +52,10 @@ using result_type = ktl::conditional_t<(sizeof (T) > sizeof (Result)
 
 } // namespace internal
 
+// Returns the saturated result of addition on the given integer values. By
+// default, the type of the result is deduced from the argument types using the
+// normal integer promotion rules. The default can be overridden by passing
+// RESULT_AS<type> as the final argument.
 template <typename T, typename U,
           typename Result = decltype (ktl::declval<T> () + ktl::declval<U> ())>
 [[nodiscard]] constexpr Result
@@ -65,6 +72,8 @@ saturate_add (T a, U b, result_as_type<Result> = RESULT_AS<Result>) noexcept
   return clamp_cast<Result> (res);
 }
 
+// Returns the saturated result of addition on the given integer values, using
+// the given integer result type.
 template <typename Result, typename T, typename U>
 [[nodiscard]] constexpr Result
 saturate_add_as (T a, U b) noexcept
@@ -72,6 +81,10 @@ saturate_add_as (T a, U b) noexcept
   return saturate_add (a, b, RESULT_AS<Result>);
 }
 
+// Returns the saturated result of subtraction on the given integer values. By
+// default, the type of the result is deduced from the argument types using the
+// normal integer promotion rules. The default can be overridden by passing
+// RESULT_AS<type> as the final argument.
 template <typename T, typename U,
           typename Result = decltype (ktl::declval<T> () - ktl::declval<U> ())>
 [[nodiscard]] constexpr Result
@@ -89,6 +102,8 @@ saturate_subtract (T a, U b,
   return clamp_cast<Result> (res);
 }
 
+// Returns the saturated result of subtraction on the given integer values,
+// using the given integer result type.
 template <typename Result, typename T, typename U>
 [[nodiscard]] constexpr Result
 saturate_subtract_as (T a, U b) noexcept
@@ -96,6 +111,10 @@ saturate_subtract_as (T a, U b) noexcept
   return saturate_subtract (a, b, RESULT_AS<Result>);
 }
 
+// Returns the saturated result of multiplication on the given integer values.
+// By default, the type of the result is deduced from the argument types using
+// the normal integer promotion rules. The default can be overridden by passing
+// RESULT_AS<type> as the final argument.
 template <typename T, typename U,
           typename Result = decltype (ktl::declval<T> () * ktl::declval<U> ())>
 [[nodiscard]] constexpr Result
@@ -111,6 +130,8 @@ saturate_multiply (T a, U b,
   return res;
 }
 
+// Returns the saturated result of multiplication on the given integer values,
+// using the given integer result type.
 template <typename Result, typename T, typename U>
 [[nodiscard]] constexpr Result
 saturate_multiply_as (T a, U b) noexcept

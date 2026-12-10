@@ -33,26 +33,32 @@ namespace ffl
 
 static_assert (-1 == ~0, "ffl requires a two's complement architecture");
 
+// Type tag disambiguating single-argument template constructors.
 struct init_tag
 {
 };
 
+// type representing a zero-based bit ordinal.
 template <size_t Ordinal> struct bit_pos
 {
 };
 
+// type representing resolution in terms of fractional bits.
 template <size_t FractionalBits> struct resolution_tag
 {
 };
 
+// Typed constant representing the bit position around which to round.
 template <size_t Place> inline constexpr auto TO_PLACE = bit_pos<Place>{};
 
+// Traits type that determines the precision of the given integer type.
 template <typename T> struct integer_precision_type
 {
   static_assert (sizeof (T) != sizeof (T),
                  "T must be a standard fixed-width integer type");
 };
 
+// The precision of signed values does not include the sign bit.
 template <> struct integer_precision_type<int8_t>
 {
   static constexpr size_t VALUE = 7;
@@ -69,6 +75,7 @@ template <> struct integer_precision_type<int64_t>
 {
   static constexpr size_t VALUE = 63;
 };
+// The precision of unsigned values covers the full range.
 template <> struct integer_precision_type<uint8_t>
 {
   static constexpr size_t VALUE = 8;
@@ -89,9 +96,13 @@ template <> struct integer_precision_type<uint64_t>
 template <typename T>
 inline constexpr size_t INTEGER_PRECISION = integer_precision_type<T>::VALUE;
 
+// Trait type to determine the best-fitting integer for a given sign and
+// precision in bits.
 template <bool Signed, size_t Precision, typename = void>
 struct best_fitting_type;
 
+// Signed values require space for the sign bit, precision covers the positive
+// range.
 template <size_t Precision>
 struct best_fitting_type<true, Precision, ktl::enable_if_t<(Precision < 8)>>
 {
@@ -115,6 +126,7 @@ struct best_fitting_type<true, Precision, ktl::enable_if_t<(Precision >= 32)>>
   using type = int64_t;
 };
 
+// Unsigned values do not have a sign bit, precision covers the entire range.
 template <size_t Precision>
 struct best_fitting_type<false, Precision, ktl::enable_if_t<(Precision <= 8)>>
 {
@@ -141,13 +153,16 @@ struct best_fitting_type<false, Precision, ktl::enable_if_t<(Precision > 32)>>
 template <bool Signed, size_t Precision>
 using best_fitting = typename best_fitting_type<Signed, Precision>::type;
 
+// Changes the signedness of Integer to match the signedness of Reference,
+// preserving the original size of Integer.
 template <typename Reference, typename Integer>
 using match_signed_or_unsigned
     = ktl::conditional_t<ktl::is_signed_v<Reference>,
                          ktl::make_signed_t<Integer>,
                          ktl::make_unsigned_t<Integer>>;
 
-// Clamps `value` to the representable range of `Result`.
+// Clamps the given Integer value to the range of Result. Optimized for all
+// combinations of sizes and signedness.
 template <typename Result, typename Integer,
           ktl::enable_if_t<
               ktl::is_integral_v<Result> && ktl::is_integral_v<Integer>

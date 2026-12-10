@@ -32,13 +32,17 @@
 namespace hwreg
 {
 
-// PIO via MMIO, where a 1-byte port offset is scaled to a 4-byte MMIO address.
+// This is used for PIO via mmio, where a 1-byte port offset is scaled to
+// correspond to a 4-byte mmio address.
 using register_mmio_pio = register_mmio_scaled<uint32_t>;
 
 #if defined(__x86_64__) || defined(__i386__)
 
-// Direct x86 port I/O provider.  Default-constructed uses the full 16-bit port
-// in register_addr; constructed with `base` adds `base` to each port offset.
+// This can be passed to read_from and write_to methods. The register_addr
+// object passes uint32_t even though port addresses are only 16 bits. This can
+// either be used default-constructed where the register_addr contains the full
+// I/O port address, or be constructed with a base port address that is added
+// to the value stored in the register_addr.
 class register_direct_pio
 {
 public:
@@ -59,6 +63,10 @@ public:
     else
       {
         uint16_t p = adjust_port (port);
+        // The "a" constraint means the A register, so %al, %ax, or %eax,
+        // depending on the type of the value. The "N" constraint means an 8-bit
+        // immediate, so use that if it's constant and fits; otherwise the "d"
+        // constraint means the D register, i.e. %dx for uint16_t.
         __asm__ volatile ("out %[v], %[p]" : : [v] "a"(value), [p] "Nd"(p));
       }
   }
@@ -79,6 +87,8 @@ public:
     else
       {
         uint16_t p = adjust_port (port);
+        // Same operands as above, except "=a" for output to the A register, and
+        // the opposite order in the assembly syntax.
         __asm__ volatile ("in %[p], %[v]" : [v] "=a"(value) : [p] "Nd"(p));
       }
     return value;
@@ -100,12 +110,16 @@ private:
 
 static_assert (ktl::is_copy_constructible_v<register_direct_pio>);
 
+// This can be default-constructed or constructed with a uint16_t argument to
+// do direct PIO; or constructed with a pointer argument to do PIO via mmio,
+// where a 1-byte port offset is scaled to correspond to a 4-byte mmio address.
 using register_pio = ktl::variant<register_direct_pio, register_mmio_pio>;
 static_assert (internal::is_variant_v<register_pio>);
 static_assert (ktl::is_copy_constructible_v<register_pio>);
 
 #else
 
+// Only x86 has direct PIO, so this is always mapped to mmio.
 using register_pio = register_mmio_pio;
 
 #endif

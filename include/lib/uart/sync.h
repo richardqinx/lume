@@ -31,13 +31,25 @@ namespace uart
 
 // Degenerate unsynchronized policy used in early single-CPU polling or panic
 // contexts; also documents the SyncPolicy interface required by kernel_driver.
+// Degenerate case of unsynchronized policy, that provides the expected API to
+// be implemented when another policy needs to be used.
 struct unsynchronized_policy
 {
+  // The |lock| consists of any environment specific capability providing
+  // synchronization primitives.
+  //  * |lock| must be default-constructible.
+  //  * |lock| acquisition and release is private to the declared |guard|.
+  //  * |lock| must model a version of TA Capabilities.
+  //  * |MemberOf| is the containing type where |lock| is embedded as a member.
   template <typename MemberOf> struct TA_CAP ("uart") lock
   {
     constexpr lock () = default;
   };
 
+  // The |guard| consists of any environment specific scoped capability that
+  // presents itself as a RAII for acquiring the opaque |LockType|.
+  //  * |guard| must be constructible from (|lock*|, const char* |tag|).
+  //  * |LockPolicy| is forwarded to |guard| type.
   template <typename LockPolicy> class TA_SCOPED_CAP guard
   {
   public:
@@ -56,6 +68,12 @@ struct unsynchronized_policy
     guard &operator= (guard &&) = delete;
   };
 
+  // Environment-specific waiting mechanism. wait() is called with the guard
+  // held and receives an enable_tx_interrupt callback for blocking policies.
+  // A blocking implementation must also provide a wake mechanism so the
+  // interrupt handler can resume waiting writers; that handler calls wake()
+  // through tx_interrupt. The unsynchronized policy merely yields and polls,
+  // and does not enable interrupts or require an interrupt-side wake().
   struct waiter
   {
     template <typename GuardType, typename EnableTxFn>
@@ -69,10 +87,12 @@ struct unsynchronized_policy
     }
   };
 
+  // Default lock policy; its interpretation belongs to guard and SyncPolicy.
   struct default_lock_policy
   {
   };
 
+  // Delegate for lock Holding assertions.
   template <typename LockType>
   static void
   assert_held (LockType &lck) noexcept TA_ASSERT (lck)

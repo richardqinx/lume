@@ -29,6 +29,9 @@ transform
 transform::compose (const transform &bc, const transform &ab,
                     exact exact_mode) noexcept
 {
+  // Anchor at A's origin, map its B coordinate into C, and multiply rates.
+  // This implementation does not distribute a separate intermediate offset
+  // between both origins as the upstream implementation does.
   return transform (
       ab.a_offset (), bc.apply (ab.b_offset ()),
       ratio::product (ab.get_ratio (), bc.get_ratio (), exact_mode));

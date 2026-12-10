@@ -34,6 +34,10 @@
 namespace uart
 {
 
+// Container/view wrapper, turns a container or view of Char-like into a view
+// (forward-iterable only) of Char. Container::value_type is converted to
+// OutChar. if NewlineToCrLf is true, then '\n' elements read as '\r' followed
+// by '\n'.
 template <typename Container, typename OutChar = uint8_t,
           bool NewlineToCrLf = true>
 class chars_from
@@ -86,6 +90,7 @@ public:
     {
       if (NewlineToCrLf && !m_pending_lf && *m_it == '\n')
         {
+          // Advance past the synthesized '\r' but not past the real '\n'.
           m_pending_lf = true;
         }
       else

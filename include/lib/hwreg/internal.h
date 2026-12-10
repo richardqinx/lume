@@ -87,6 +87,10 @@ compute_mask (uint32_t num_bits) noexcept
   return static_cast<IntType> ((static_cast<IntType> (1) << num_bits) - 1);
 }
 
+// Given a predicate, generates a unique predicate to be used in enable_if_t,
+// such that unique template signatures are generated.
+//
+// this allows generating conditional fields.
 template <bool Pred, int Id> inline constexpr bool unexpanded_pred_v = Pred;
 
 class field_printer
@@ -102,6 +106,9 @@ public:
   {
   }
 
+  // Prints the field name, and the result of extracting the field from |value|
+  // in hex (with a left-padding of zeroes to a length matching the maximum
+  // number of nibbles needed to represent any value the field could take).
   void print (uint64_t value, char *buf, size_t len) const;
 
   [[nodiscard]] constexpr const char *
@@ -128,6 +135,8 @@ private:
   uint32_t m_bit_low;
 };
 
+// Structure used to reduce the storage cost of the pretty-printing features if
+// they are not enabled.
 template <bool Enabled, typename IntType> struct field_printer_list
 {
   constexpr void
@@ -139,6 +148,8 @@ template <bool Enabled, typename IntType> struct field_printer_list
 
 template <typename IntType> struct field_printer_list<true, IntType>
 {
+  // These two members are used for implementing the print() function above.
+  // They will typically be optimized away if print() is not used.
   ktl::array<field_printer, sizeof (IntType) * CHAR_BIT> fields{};
   size_t num_fields = 0;
 
@@ -159,6 +170,11 @@ template <bool PrinterEnabled, typename ValueType> struct field_parameters
   [[no_unique_address]] field_printer_list<PrinterEnabled, ValueType> printer;
 };
 
+// Used to record information about a field at construction time. this enables
+// checking for overlapping fields and pretty-printing. The UnusedMarker
+// argument is to give each Field member its own type. this, combined with
+// [[no_unique_address]], allows the compiler to use no storage for the Field
+// members.
 template <class RegType, typename UnusedMarker, bool Enabled> class field
 {
   using int_type = typename RegType::value_type;
@@ -172,6 +188,7 @@ public:
       {
         int_type mask = static_cast<int_type> (
             compute_mask<int_type> (bit_high_incl - bit_low + 1) << bit_low);
+        // Check for overlapping bit ranges
         LX_DEBUG_ASSERT ((reg->fields_mask & mask) == 0ULL);
         reg->fields_mask = static_cast<int_type> (reg->fields_mask | mask);
         reg->printer.append_field (name, bit_high_incl, bit_low);
@@ -179,6 +196,12 @@ public:
   }
 };
 
+// Used to record information about reserved-zero fields at construction time.
+// this enables auto-zeroing of reserved-zero fields on register write.
+// Represents a field that must be zeroed on write. The UnusedMarker argument
+// is to give each rsvdz_field member its own type. this, combined with
+// [[no_unique_address]], allows the compiler to use no storage for the
+// rsvdz_field members.
 template <class RegType, typename UnusedMarker, bool Enabled>
 class rsvdz_field : public field<RegType, UnusedMarker, Enabled>
 {
@@ -200,6 +223,10 @@ public:
   }
 };
 
+// Implementation for register_base::print, see the documentation there.
+// |reg_value| is the current value of the register.
+// |fields_mask| is a bitmask with a bit set for each bit that has been defined
+// in the register.
 template <typename F>
 void
 print_register (F print_fn, const field_printer fields[], size_t num_fields,
@@ -213,6 +240,7 @@ print_register (F print_fn, const field_printer fields[], size_t num_fields,
       print_fn (buf);
     }
 
+  // Check if any unknown bits are set, and if so let the caller know
   uint64_t val = reg_value & ~fields_mask;
   if (val != 0)
     {
@@ -230,11 +258,19 @@ void print_register_printf (const field_printer fields[], size_t num_fields,
                             uint64_t reg_value, uint64_t fields_mask,
                             int register_width_bytes);
 
+// A limited visitation helper, originally used to avoid standard-library
+// implementations with constexpr function-pointer tables that are awkward for
+// pure position-independent boot code. It handles no return value and
+// only one variant operand; other arguments are perfectly forwarded.
+//
+// A non-variant operand is passed through directly. Nested variants are
+// visited recursively until the selected alternative is not a variant.
 template <typename T> inline constexpr bool is_variant_v = false;
 
 template <typename... Variants>
 inline constexpr bool is_variant_v<ktl::variant<Variants...>> = true;
 
+// forward declaration.
 template <typename F, typename V, typename... A, size_t... I>
 constexpr void visit_each (F &&f, V &&v, A &&...args,
                            ktl::index_sequence<I...>);
@@ -255,6 +291,9 @@ visit (F &&f, V &&v, A &&...args)
     }
 }
 
+// Helper template for visit, needed so it can use a fold expression across the
+// variant indices. forward the remaining arguments to a visit call using the
+// selected variant.
 template <typename F, typename V, typename... A, size_t... I>
 constexpr void
 visit_each (F &&f, V &&v, A &&...args, ktl::index_sequence<I...>)
@@ -262,6 +301,7 @@ visit_each (F &&f, V &&v, A &&...args, ktl::index_sequence<I...>)
   static_assert (sizeof...(I) == ktl::variant_size_v<ktl::decay_t<V>>);
   [[maybe_unused]] bool visited_one
       = ((v.index () == I
+              // Exactly one of these visit calls will be evaluated.
               ? (visit (ktl::forward<F> (f), ktl::get<I> (ktl::forward<V> (v)),
                         ktl::forward<A> (args)...),
                  true)
@@ -270,6 +310,7 @@ visit_each (F &&f, V &&v, A &&...args, ktl::index_sequence<I...>)
   LX_DEBUG_ASSERT (visited_one);
 }
 
+// this is used in the implementation of hwreg::atomic_array<MemoryOrder>::io.
 template <typename ElementType, ktl::memory_order MemoryOrder>
 class atomic_array_io_ref
 {

@@ -105,7 +105,8 @@ struct pio_config
   constexpr bool operator== (const pio_config &) const noexcept = default;
 };
 
-// Configuration tagged with its concrete Driver type.
+// Tagged configuration type, used to represent the configuration of `Driver`
+// even if multiple types of driver have the same `config_type`.
 template <typename Driver> class config
 {
 public:
@@ -204,8 +205,13 @@ unparse_config (const ConfigType &, FILE *)
 
 enum class io_register_type : uint8_t
 {
+  // Null/Stub drivers.
   NONE,
+  // mmio is performed without any scaling what so ever, this means that
+  // registers offsets are treated as byte offsets from the base address.
   MMIO8,
+  // mmio is performed with an scaling factor of 4, this means that register
+  // offsets are treated as 4-byte offsets from the base address.
   MMIO32,
   PIO,
 };
@@ -216,6 +222,12 @@ using io_slot_type
 
 inline constexpr size_t DYNAMIC_IO_SLOT = ktl::numeric_limits<size_t>::max ();
 
+// Communicates the range where the configuration dictates the registers are
+// located.
+//
+// it may need to be translated if the addressing used for the configuration is
+// different from the one used for execution (e.g. physical and virtual
+// addressing).
 struct mmio_range
 {
   [[nodiscard]] constexpr mmio_range
@@ -244,12 +256,17 @@ struct mmio_range
   uint64_t size = 0;
 };
 
+// Communicates the range of I/O Ports that the device is using.
 struct io_port_range
 {
+  // address of the first port in the address space that is used by the device.
   uint16_t base = 0;
+  // Number of consecutive I/O Ports used by the device.
   uint32_t count = 0;
 };
 
+// this matches either a Driver API object or a kernel_driver wrapper
+// instantiation for an mmio-based driver.
 template <class Driver>
 concept mmio_driver = requires (const Driver &driver) {
   { driver.mmio_range () } -> ktl::same_as<mmio_range>;
@@ -263,6 +280,24 @@ template <class Driver>
 concept non_mmio_driver = !mmio_driver<Driver>;
 
 // CRTP helper base class for concrete UART hardware drivers.
+//
+// A hardware driver represents the device and its configuration, independently
+// of any mapping or synchronization environment. It must be
+// copy-constructible, trivially destructible, and contain no pointers so its
+// configuration and hardware state can be handed from early boot code to the
+// virtual kernel.
+// The caller serializes access; the hardware driver does not lock itself.
+//
+// driver_base handles configuration-string matching and reproduction,
+// devicetree compatible selection, and resource descriptions for IoProvider.
+// Drivers can override ACPI debug-port matching. Unlike Zircon's original
+// interface, Lume uses driver_id and mmio_config/pio_config without ZBI items.
+//
+// Hardware methods are templates taking an hwreg-compatible IoProvider;
+// registers use read_from()/write_to() with the pointer from provider.io().
+// Providers are constructed from config() and io_slots(). For MMIO8 and
+// MMIO32, IoSlots counts register units of one and four bytes respectively;
+// for PIO it counts consecutive I/O ports.
 template <typename Driver, driver_id Id, typename ConfigType,
           io_register_type IoRegType,
           io_slot_type<IoRegType> IoSlots = DYNAMIC_IO_SLOT>
@@ -271,7 +306,9 @@ class driver_base
 public:
   using config_type = ConfigType;
 
+  // No devicetree bindings by default.
   static constexpr ktl::array<ktl::string_view, 0> DEVICETREE_BINDINGS{};
+  // Register Io Type.
   static constexpr io_register_type IO_TYPE = IoRegType;
   static constexpr driver_id DRIVER_ID = Id;
 
@@ -291,12 +328,15 @@ public:
     return ktl::nullopt;
   }
 
+  // API to match DBG2 Table (ACPI). Currently only 16550 compatible uarts are
+  // supported.
   static ktl::optional<uart::config<Driver>>
   try_match (const acpi_lite::acpi_debug_port_descriptor &)
   {
     return ktl::nullopt;
   }
 
+  // API to match a devicetree bindings.
   static bool
   try_select (const devicetree::property_decoder &decoder)
   {
@@ -330,6 +370,7 @@ public:
   {
   }
 
+  // API to reproduce a configuration string.
   void
   unparse (FILE *out) const
   {
@@ -400,10 +441,16 @@ private:
   }
 };
 
-// Default register I/O provider parameterized by ConfigType and IO_TYPE.
+// Default register I/O provider parameterized by ConfigType and IO_TYPE. io()
+// yields the pointer accepted by hwreg read_from()/write_to(). The MMIO
+// constructor with an explicit base uses an already mapped virtual
+// address. Omitting the base uses identity-mapped MMIO; direct PIO uses the
+// port base in the configuration. A custom provider can perform mapping in its
+// constructor and use the same hardware driver unchanged.
 template <typename ConfigType, io_register_type IoType>
 class basic_io_provider;
 
+// Specialization for stub drivers, such as null::driver.
 template <typename ConfigType>
 class basic_io_provider<ConfigType, io_register_type::NONE>
 {
@@ -427,6 +474,7 @@ public:
   }
 };
 
+// The specialization used most commonly handles simple mmio devices.
 template <io_register_type IoType> class basic_io_provider<mmio_config, IoType>
 {
 public:
@@ -491,13 +539,15 @@ private:
 };
 #endif
 
-// No-op IrqProvider for polling-only environments.
+// No-op IrqProvider for polling-only environments. Useful in environments that
+// cannot or do not want to use interrupts.
 class null_irq_provider
 {
 public:
   null_irq_provider () = default;
   ~null_irq_provider () = default;
 
+  // No copy, no move.
   null_irq_provider (const null_irq_provider &) = delete;
   null_irq_provider &operator= (const null_irq_provider &) = delete;
   null_irq_provider (null_irq_provider &&) = delete;
@@ -515,7 +565,28 @@ public:
 };
 
 // Synchronized kernel driver wrapper combining a hardware UartDriver with
-// compile-time IoProvider, SyncPolicy, and IrqProvider policies.
+// compile-time IoProvider, SyncPolicy, and IrqProvider policies. The
+// constructor forwards its arguments to UartDriver without initializing
+// hardware. A copy of the hardware object can be handed to another wrapper
+// with different mapping or locking policies (polling boot code vs blocking
+// kernel use), preserving hardware state without calling init() again.
+//
+// Hardware-driver contract:
+//   init(io) sets up polling output and input.
+//   tx_ready(io) returns a contextually Boolean readiness value, which write
+//     receives to carry information such as the number of free FIFO slots.
+//   write(io, ready, begin, end) outputs at least one character when ready,
+//     advances as far as convenient without passing end, and returns the
+//     resulting iterator.
+//   read(io) polls and returns an optional incoming character.
+//   init_interrupt(io, irq) follows init() and permits interrupt delivery.
+//   enable_tx_interrupt(io) arranges notification when output becomes ready.
+//   interrupt(io, lock, waiter, tx, rx) services readiness using the callback
+//     handles in interrupt.h. Receive handlers can read or mask RX when full;
+//     transmit handlers can wake blocked writers or mask TX interrupts.
+//   prepare_for_suspend(io, irq) and wakeup_from_suspend(io, irq) are optional
+//     hardware hooks; driver_base supplies no-op defaults.
+// All hardware accesses remain replaceable by a mock I/O provider.
 template <class UartDriver,
           template <typename, io_register_type> class IoProvider,
           class SyncPolicy, class IrqProvider = null_irq_provider>
@@ -538,6 +609,10 @@ public:
   static_assert (ktl::is_copy_constructible_v<uart_type>);
   static_assert (ktl::is_trivially_destructible_v<uart_type>);
 
+  // this sets up the object but not the device itself. The device might
+  // already have been set up by a previous instantiation's init function, or
+  // might never actually be set up because this instantiation gets replaced
+  // with a different one before ever calling init.
   template <typename... Args>
   explicit kernel_driver (Args &&...args)
       : m_uart (ktl::forward<Args> (args)...),
@@ -571,6 +646,7 @@ public:
     return ktl::move (m_uart);
   }
 
+  // Returns a copy of the underlying uart config.
   template <typename LockPolicy = default_lock_policy>
   [[nodiscard]] config_type
   config () const
@@ -579,18 +655,23 @@ public:
     return m_uart.config ();
   }
 
+  // Access IoProvider object.
   auto &
   io () noexcept
   {
     return m_io;
   }
 
+  // Access IrqProvider object.
   auto &
   irq () noexcept
   {
     return m_irq;
   }
 
+  // Set up the device for nonblocking output and polling input. if the device
+  // is handed off from a different instantiation, this won't be called in the
+  // new instantiation.
   template <typename LockPolicy = default_lock_policy>
   void
   init ()
@@ -599,6 +680,9 @@ public:
     m_uart.init (m_io);
   }
 
+  // write out a string that parse_config() can read back to recreate the
+  // driver state. this doesn't preserve the driver state, only the
+  // configuration.
   template <typename LockPolicy = default_lock_policy>
   void
   unparse (FILE *out) const
@@ -607,6 +691,12 @@ public:
     m_uart.unparse (out);
   }
 
+  // Configure the UART line control settings.
+  //
+  // An individual setting given by ktl::nullopt signifies that it should be
+  // left as previously configured.
+  //
+  // Baud rate is currently configured together with the other line settings.
   template <typename LockPolicy = default_lock_policy>
   void
   set_line_control (ktl::optional<data_bits> db = data_bits::BITS_8,
@@ -646,10 +736,14 @@ public:
   void
   interrupt (Tx &&tx, Rx &&rx) TA_NO_THREAD_SAFETY_ANALYSIS
   {
+    // interrupt is responsible for properly acquiring and releasing sync where
+    // needed.
     m_uart.interrupt (m_io, m_lock, m_waiter, ktl::forward<Tx> (tx),
                       ktl::forward<Rx> (rx));
   }
 
+  // FILE-compatible output operation. Newlines are expanded to CRLF, but the
+  // return value counts characters in the original string.
   template <typename LockPolicy = default_lock_policy, typename... Args>
   int
   write (ktl::string_view str, Args &&...waiter_args)
@@ -659,6 +753,7 @@ public:
     guard_type<LockPolicy> lck (&m_lock, __func__);
     while (it != chars.end ())
       {
+        // wait until the UART is ready for write.
         auto ready = m_uart.tx_ready (m_io);
         while (!ready)
           {
@@ -672,11 +767,13 @@ public:
                 ktl::forward<Args> (waiter_args)...);
             ready = m_uart.tx_ready (m_io);
           }
+        // Advance the iterator by writing some.
         it = m_uart.write (m_io, ktl::move (ready), it, chars.end ());
       }
     return static_cast<int> (str.size ());
   }
 
+  // this is a direct polling read, not used in interrupt-based operation.
   template <typename LockPolicy = default_lock_policy>
   auto
   read ()
@@ -702,6 +799,7 @@ private:
   IrqProvider m_irq;
 };
 
+// Configuration codecs for the supported hardware configuration types.
 template <>
 ktl::optional<mmio_config> parse_config<mmio_config> (ktl::string_view str);
 

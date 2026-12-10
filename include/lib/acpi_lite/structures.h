@@ -38,8 +38,12 @@ inline constexpr size_t BIOS_READ_ONLY_AREA_LENGTH = 0x20'000;
 // 4-byte ASCII ACPI table signature stored in in-memory byte order.
 struct __attribute__ ((packed)) acpi_signature
 {
+  // Integer whose native byte representation contains the four ASCII bytes.
+  // On little-endian systems, "1234" has value 0x34'33'32'31; this is not a
+  // big-endian integer encoding.
   uint32_t value;
 
+  // Create an acpi_signature from a C-style string.
   acpi_signature () = default;
   explicit constexpr acpi_signature (const char (&name)[5]) noexcept
       : value (acpi_lite::host_to_be32 (
@@ -62,9 +66,11 @@ struct __attribute__ ((packed)) acpi_signature
     return left.value != right.value;
   }
 
-  // Write the 4-byte ASCII signature + NUL terminator into |buffer| (>= 5 bytes).
+  // Write the 4-byte ASCII signature + NUL terminator into |buffer| (>= 5
+  // bytes).
   void write_to_buffer (char *buffer) const noexcept;
 
+  // ASCII length excludes the trailing NUL written by write_to_buffer().
   static constexpr size_t ASCII_LENGTH = 4;
 };
 static_assert (sizeof (acpi_signature) == 4);
@@ -86,7 +92,9 @@ static_assert (sizeof (acpi_rsdp) == 20);
 
 struct __attribute__ ((packed)) acpi_rsdp_v2
 {
+  // rev 1
   acpi_rsdp v1;
+  // rev 2+
   uint32_t length;
   uint64_t xsdt_address;
   uint8_t extended_checksum;
@@ -248,6 +256,11 @@ struct __attribute__ ((packed)) acpi_fadt
     return header.length;
   }
 
+  // Optional ACPI 6.3 section 4.8.3.7 trailing fields are deliberately absent:
+  // acpi_generic_address sleep_control_reg;
+  // acpi_generic_address sleep_status_reg;
+  // uint64_t hypervisor_vendor_identity;
+  // Requiring them in sizeof(acpi_fadt) would reject valid shorter tables.
   static constexpr acpi_signature SIGNATURE = acpi_signature ("FACP");
 };
 static_assert (sizeof (acpi_fadt) == 244);
@@ -346,7 +359,8 @@ struct __attribute__ ((packed)) acpi_srat_table
 };
 static_assert (sizeof (acpi_srat_table) == 48);
 
-// SRAT Type 0: Processor Local APIC/SAPIC Affinity, ACPI v6.3 Section 5.2.16.1.
+// SRAT Type 0: Processor Local APIC/SAPIC Affinity, ACPI v6.3 Section
+// 5.2.16.1.
 inline constexpr uint8_t ACPI_SRAT_TYPE_PROCESSOR_AFFINITY = 0;
 struct __attribute__ ((packed)) acpi_srat_processor_affinity_entry
 {

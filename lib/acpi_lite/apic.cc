@@ -46,16 +46,22 @@ for_each_madt_entry_of_type (const acpi_parser_interface &parser, uint8_t type,
   binary_reader reader = binary_reader::from_payload_of_struct (table);
   while (!reader.empty ())
     {
+      // read the header.
+      //
+      // if we get a short read (i.e., the reader isn't empty, but we can't read
+      // a full header), then the table is corrupt.
       const acpi_sub_table_header *header
           = reader.read<acpi_sub_table_header> ();
       if (header == nullptr)
         {
           return LX_ERR_INTERNAL;
         }
+      // if the type is incorrect, keep searching.
       if (header->type != type)
         {
           continue;
         }
+      // Ensure the length is valid for an object of type T.
       if (header->length < sizeof (T))
         {
           return LX_ERR_INTERNAL;

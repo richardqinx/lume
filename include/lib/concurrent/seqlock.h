@@ -54,8 +54,8 @@ struct default_spin_policy
 // Sequence lock for read-mostly, trivially-copyable snapshots paired with
 // concurrent::seqlock_payload<T, seqlock<...>>.
 //
-// Lume concurrency rules:
-// - Leaf lock only: writers must NEVER sleep or acquire other locks while
+// Lume concurrency rules: - Leaf lock only: writers must NEVER sleep or
+// acquire other locks while
 //   holding the sequence lock.
 // - If readers may run in HARD_IRQ (e.g., monotonic clock), writers must
 //   disable local hardware interrupts around acquire () / release ();
@@ -145,7 +145,7 @@ public:
     return true;
   }
 
-  // Finishes a read transaction.  Returns true iff no writer modified the
+  // Finishes a read transaction. Returns true iff no writer modified the
   // payload since begin_read_transaction () (snapshot is consistent).
   [[nodiscard]] bool
   end_read_transaction (read_transaction_token token) const noexcept
@@ -155,6 +155,7 @@ public:
       {
         return false;
       }
+    // Match the writer's pre-update release fence before validating sequence.
     if constexpr (SYNC_OPT == sync_opt::FENCE)
       {
         ktl::atomic_thread_fence (ktl::memory_order_acquire);
@@ -162,7 +163,8 @@ public:
     return m_seq_num.load (ktl::memory_order_relaxed) == token.m_seq_num;
   }
 
-  // Acquires exclusive write access, spinning until any active writer finishes.
+  // Acquires exclusive write access, spinning until any active writer
+  // finishes.
   void
   acquire () noexcept TA_ACQ ()
   {
@@ -174,10 +176,14 @@ public:
           {
             SpinPolicy::pause ();
           }
+        // Only one writer can turn the observed even sequence into odd.
+        // Acquire ordering serializes writers with the previous release.
         if (m_seq_num.compare_exchange_strong (expected, expected + 1,
                                                ktl::memory_order_acquire,
                                                ktl::memory_order_relaxed))
           {
+            // Pair with reader-side acquire fences around relaxed payload
+            // loads; publish the odd sequence before any payload stores.
             if constexpr (SYNC_OPT == sync_opt::FENCE)
               {
                 ktl::atomic_thread_fence (ktl::memory_order_release);

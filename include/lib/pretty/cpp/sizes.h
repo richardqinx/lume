@@ -33,6 +33,7 @@
 namespace pretty
 {
 
+// Units for formatting byte sizes.
 enum class size_unit : char
 {
   AUTO = 0,
@@ -49,23 +50,34 @@ enum class size_unit : char
 //
 // Example:
 //   printf ("Free memory: %s\n", pretty::formatted_bytes (bytes).c_str ());
+//
+// See `format_size` and `format_size_fixed` in <lib/pretty/sizes.h> for
+// details.
 class formatted_bytes
 {
 public:
+  // Unit suffix, or the empty string for size_unit::AUTO.
   [[nodiscard]] static ktl::string_view to_string (size_unit unit) noexcept;
 
+  // Construct an empty string.
   formatted_bytes () noexcept { m_buff[0] = '\0'; }
 
+  // Construct a string representing the given size.
+  //
+  // Chooses an appropriate unit ('k', 'M', etc) based on the size.
   explicit formatted_bytes (size_t size) noexcept { set_size (size); }
 
+  // Construct a string representing the given size, using the given units.
   formatted_bytes (size_t size, size_unit unit) noexcept
   {
     set_size (size, unit);
   }
 
+  // default copy operators.
   formatted_bytes (const formatted_bytes &) = default;
   formatted_bytes &operator= (const formatted_bytes &) = default;
 
+  // Update the string to the given size.
   formatted_bytes &
   set_size (size_t size) noexcept
   {
@@ -81,18 +93,21 @@ public:
     return *this;
   }
 
+  // Borrow the formatted string; invalidated by mutation or destruction.
   [[nodiscard]] ktl::string_view
   str () const noexcept
   {
     return m_buff;
   }
 
+  // Borrow the NUL-terminated string for C interfaces such as printf.
   [[nodiscard]] const char *
   c_str () const noexcept
   {
     return m_buff;
   }
 
+  // Formatted magnitude without the unit suffix.
   [[nodiscard]] ktl::string_view
   magnitude () const noexcept
   {
@@ -101,6 +116,7 @@ public:
     return sv;
   }
 
+  // Associated suffix unit, or AUTO for an empty string.
   [[nodiscard]] size_unit
   unit () const noexcept
   {
@@ -109,10 +125,13 @@ public:
   }
 
 private:
+  // The formatted string.
   char m_buff[MAX_FORMAT_SIZE_LEN];
 };
 
-// Reverse of format_size (): parses strings like "123.4K" or "123" (implicit B).
+// Reverse of format_size (): parses strings like "123.4K" or "123" (implicit
+// B). Return ktl::nullopt for malformed input, overflow, or a value that does
+// not resolve to an integral number of bytes after applying the unit scale.
 [[nodiscard]] ktl::optional<uint64_t>
 parse_size_bytes (ktl::string_view formatted_bytes) noexcept;
 

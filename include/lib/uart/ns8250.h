@@ -94,6 +94,7 @@ class interrupt_enable_register_base
   static constexpr bool IS_PXA = (Id == driver_id::NS8250_PXA);
 
 public:
+  // PXA variant has some additional important bits at the top of the register.
   DEF_COND_BIT (7, dma_request_enable, IS_PXA);
   DEF_COND_BIT (6, uart_enable, IS_PXA);
   DEF_COND_BIT (5, nrz_coding_enable, IS_PXA);
@@ -142,6 +143,7 @@ class fifo_control_register_base
 public:
   DEF_FIELD (7, 6, receiver_trigger);
 
+  // PXA specific registers.
   DEF_COND_BIT (5, peripheral_bus_32bit, IS_PXA);
   DEF_COND_BIT (4, trailing_bytes, IS_PXA);
   DEF_COND_BIT (3, transmit_trigger, IS_PXA);
@@ -390,12 +392,15 @@ public:
       }
     else
       {
+        // Check that the compatible property contains a compatible devicetree
+        // binding.
         if (!base::try_select (decoder))
           {
             return false;
           }
         if constexpr (Id == driver_id::NS8250_PXA)
           {
+            // Nothing else to match from the device tree node.
             return true;
           }
 
@@ -428,6 +433,8 @@ public:
   void
   init (IoProvider &io)
   {
+    // Configure transmission first. The PXA variant needs its distinct IER
+    // and FIFO-control fields while preserving the UART enable bit.
     if constexpr (Id == driver_id::NS8250_PXA)
       {
         auto ier = interrupt_enable_reg::get ().from_value (0);
@@ -451,6 +458,9 @@ public:
             .set_modem_status (false);
         ier.write_to (io.io ());
 
+        // Extended FIFO mode must be enabled while the divisor latch is. Be sure
+        // to preserve the line controls, modulo divisor latch access, which
+        // should be disabled immediately after configuring the FIFO.
         auto lcr = line_control_register::get ().read_from (io.io ());
         lcr.set_divisor_latch_access (true).write_to (io.io ());
 
@@ -462,13 +472,16 @@ public:
             .set_receiver_trigger (fifo_control_reg::MAX_TRIGGER_LEVEL);
         fcr.write_to (io.io ());
 
+        // Commit divisor by clearing the latch.
         lcr.set_divisor_latch_access (false).write_to (io.io ());
       }
 
+    // Drive flow control bits high since we don't actively manage them.
     auto mcr = modem_control_register::get ().from_value (0);
     mcr.set_data_terminal_ready (true).set_request_to_send (true).write_to (
         io.io ());
 
+    // Figure out the FIFO depth.
     auto iir = interrupt_ident_register::get ().read_from (io.io ());
     if (iir.fifos_enabled ())
       {
@@ -478,6 +491,7 @@ public:
           }
         else
           {
+            // This is a 16750 or a 16550A.
             m_fifo_depth = iir.extended_fifo_enabled () ? FIFO_DEPTH_16750
                                                         : FIFO_DEPTH_16550A;
           }
@@ -577,6 +591,7 @@ public:
   auto
   write (IoProvider &io, bool, It1 it, const It2 &end)
   {
+    // The FIFO is empty now and we know the size, so fill it completely.
     auto tx = tx_buffer_register::get ().from_value (0);
     auto space = m_fifo_depth;
     do
@@ -621,16 +636,22 @@ public:
     if constexpr (Id == driver_id::NS8250_PIO
                   || Id == driver_id::NS8250_MMIO32)
       {
+        // On these variants, enabling the IRQ after programming the UART
+        // can prevent the receive interrupt from ever firing.
         irq.set_interrupts_enabled (true);
       }
 
+    // enable receive interrupts.
     enable_rx_interrupt (io);
 
+    // Modem Control Register: Auxiliary Output 2 is another irq enable bit.
     auto mcr = modem_control_register::get ().read_from (io.io ());
     mcr.set_auxiliary_out_2 (true).write_to (io.io ());
 
     if constexpr (Id == driver_id::NS8250_MMIO8 || Id == driver_id::NS8250_PXA)
       {
+        // These level-triggered variants can enable the IRQ after hardware
+        // setup without losing an interrupt edge.
         irq.set_interrupts_enabled (true);
       }
   }
@@ -647,8 +668,10 @@ public:
     while ((id = iir.read_from (io.io ()).interrupt_id ())
            != interrupt_type::NONE)
       {
+        // Reading lsr will clear RX_LINE_STATUS signal.
         auto lsr = line_status_register::get ().read_from (io.io ());
 
+        // Notify TX.
         if (lsr.tx_register_empty ())
           {
             auto tx_irq = tx_interrupt (
@@ -656,6 +679,7 @@ public:
             tx_cb (tx_irq);
           }
 
+        // Drain RX while the line status bit is ready.
         bool should_drain_rx = true;
         for (; should_drain_rx && lsr.data_ready ();
              lsr = line_status_register::get ().read_from (io.io ()))
@@ -670,6 +694,8 @@ public:
                   },
                 [&] ()
                   {
+                    // if the buffer is full, disable the receive interrupt instead
+                    // and exit the loop.
                     enable_rx_interrupt (io, false);
                     should_drain_rx = false;
                   });

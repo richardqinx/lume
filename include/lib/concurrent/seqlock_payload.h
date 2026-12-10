@@ -35,6 +35,7 @@ template <typename T, typename SeqLockType>
 class seqlock_payload : protected well_defined_copyable<T>
 {
 public:
+  // The lock selects per-transfer ordering or supplies its own fences.
   static constexpr sync_opt COPY_SYNC_OPT = SeqLockType::COPY_WRAPPER_SYNC_OPT;
 
   template <typename... Args>
@@ -51,12 +52,14 @@ public:
   seqlock_payload &operator= (const seqlock_payload &) = delete;
   seqlock_payload &operator= (seqlock_payload &&) = delete;
 
+  // Snapshot into dst using the associated lock's ordering policy.
   void
   read (T &dst) const noexcept
   {
     well_defined_copyable<T>::template read<COPY_SYNC_OPT> (dst);
   }
 
+  // Publish src using the associated lock's ordering policy.
   void
   update (const T &src) noexcept
   {
@@ -64,6 +67,9 @@ public:
   }
 
   // Mutable reference for in-place relaxed-atomic updates under FENCE mode.
+  // Call only while holding the exclusive writer lock, and perform every
+  // store through a relaxed atomic operation; plain writes still race with
+  // concurrent readers. The lock supplies the surrounding release fences.
   [[nodiscard]] T &
   begin_in_place_update () noexcept
   {
@@ -73,6 +79,7 @@ public:
     return well_defined_copyable<T>::m_instance;
   }
 
+  // Expose the base's direct read access, with the same no-writer requirement.
   using well_defined_copyable<T>::unsynchronized_get;
 };
 

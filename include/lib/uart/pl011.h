@@ -44,8 +44,12 @@ inline constexpr mmio_config QEMU_CONFIG{
                                   | irq_flags::POLARITY_HIGH),
 };
 
+// We use expanded title (first clause in the Function column of the manual)
+// rather than the acronym (Name column in the manual) for readability, except
+// for the RS-232 standard acronyms and tx/rx for transmit/receive.
 struct data_register : public hwreg::register_base<data_register, uint16_t>
 {
+  // 15:12 reserved.
   DEF_BIT (11, overrun_error);
   DEF_BIT (10, break_error);
   DEF_BIT (9, parity_error);
@@ -61,6 +65,7 @@ struct data_register : public hwreg::register_base<data_register, uint16_t>
 
 struct flag_register : public hwreg::register_base<flag_register, uint16_t>
 {
+  // 15:9 reserved, do not modify.
   DEF_BIT (8, ri);
   DEF_BIT (7, tx_fifo_empty);
   DEF_BIT (6, rx_fifo_full);
@@ -90,6 +95,7 @@ struct control_register
   DEF_BIT (9, rx_enable);
   DEF_BIT (8, tx_enable);
   DEF_BIT (7, loopback_enable);
+  // 6:3 reserved, do not modify.
   DEF_BIT (2, sir_low_power);
   DEF_BIT (1, sir_enable);
   DEF_BIT (0, uart_enable);
@@ -105,6 +111,7 @@ struct interrupt_fifo_level_select_register
     : public hwreg::register_base<interrupt_fifo_level_select_register,
                                   uint16_t>
 {
+  // 15:6 reserved, do not modify.
   enum class level : uint8_t
   {
     ONE_EIGHTH = 0b000,
@@ -124,9 +131,14 @@ struct interrupt_fifo_level_select_register
   }
 };
 
+// The three interrupt-related registers have the same fields. Neither
+// inheritance nor template tricks seem to work with hwreg types, so rather
+// than repeating the same fields in three types, just use one type with three
+// different get functions.
 struct interrupt_register
     : public hwreg::register_base<interrupt_register, uint16_t>
 {
+  // 15:11 reserved, do not modify.
   DEF_BIT (10, overrun_error);
   DEF_BIT (9, break_error);
   DEF_BIT (8, parity_error);
@@ -228,6 +240,8 @@ struct driver : public driver_base<driver, driver_id::PL011, mmio_config,
   void
   init (IoProvider &io)
   {
+    // Other line control settings were initialized by the hardware or the boot
+    // loader and we just use them as they are.
     auto lcr = line_control_register::get ().read_from (io.io ());
     lcr.set_fifo_enable (true).write_to (io.io ());
 
@@ -284,14 +298,18 @@ struct driver : public driver_base<driver, driver_id::PL011, mmio_config,
   void
   init_interrupt (IoProvider &io, IrqProvider &irq)
   {
+    // Clear any pending interrupts.
     auto icr = interrupt_clear_register::get ().from_value (0x3ff);
     icr.write_to (io.io ());
 
+    // Set the fifo trigger levels to fastest trigger (1/8 capacity).
     auto fifo = interrupt_fifo_level_select_register::get ().from_value (0);
     fifo.set_rx (interrupt_fifo_level_select_register::level::ONE_EIGHTH)
         .set_tx (interrupt_fifo_level_select_register::level::ONE_EIGHTH)
         .write_to (io.io ());
 
+    // enable receive interrupts and then finally enable reception itself.
+    // Transmit interrupts are enabled only when there is a blocked writer.
     enable_rx_interrupt (io);
     auto cr = control_register::get ().read_from (io.io ());
     cr.set_rx_enable (true).write_to (io.io ());
@@ -322,6 +340,8 @@ struct driver : public driver_base<driver, driver_id::PL011, mmio_config,
                   },
                 [&] ()
                   {
+                    // if the buffer is full, disable the receive interrupt instead
+                    // and stop checking.
                     enable_rx_interrupt (io, false);
                     full = true;
                   });

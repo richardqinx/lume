@@ -31,8 +31,12 @@
 namespace acpi_lite
 {
 
+// Each enumerator calls callback once per matching entry. Parsing failures and
+// non-LX_OK callback results stop iteration and are returned unchanged.
+// Entries borrow table storage and are valid only while that storage lives.
+
 // Enumerates all enabled Processor Local APIC entries in MADT (ACPI v6.3
-// Section 5.2.12.2).  Stops early and returns any non-LX_OK callback status.
+// Section 5.2.12.2). Stops early and returns any non-LX_OK callback status.
 lx_status_t enumerate_processor_local_apics (
     const acpi_parser_interface &parser,
     const kbl::inline_function<
@@ -46,13 +50,15 @@ lx_status_t enumerate_io_apics (
 
 // Enumerates all ISA Interrupt Source Override entries in MADT (ACPI v6.3
 // Section 5.2.12.5).
+// The default routing maps legacy ISA interrupts to the corresponding GSI;
+// override records describe exceptions to that assumption.
 lx_status_t enumerate_io_apic_isa_overrides (
     const acpi_parser_interface &parser,
     const kbl::inline_function<
         lx_status_t (const acpi_madt_int_source_override_entry &)> &callback);
 
-// Enumerates Local APIC Address Override entries in MADT (ACPI v6.3
-// Section 5.2.12.8).
+// Enumerates Local APIC Address Override entries in MADT (ACPI v6.3 Section
+// 5.2.12.8).
 lx_status_t enumerate_local_apic_addr_overrides (
     const acpi_parser_interface &parser,
     const kbl::inline_function<lx_status_t (

@@ -32,6 +32,10 @@
 namespace acpi_lite
 {
 
+// Describes a dedicated system debug port suitable for low-level debugging and
+// diagnostics.
+//
+// Currently, we only support a 16550-compatible UART using MMIO or PIO.
 struct acpi_debug_port_descriptor
 {
   enum class port_type
@@ -41,6 +45,7 @@ struct acpi_debug_port_descriptor
   };
 
   port_type type;
+  // Physical MMIO base for MMIO, or the first I/O port for PIO.
   uintptr_t address;
   size_t length;
 };
@@ -49,6 +54,8 @@ struct acpi_debug_port_descriptor
 lx::result<acpi_debug_port_descriptor>
 get_debug_port (const acpi_parser_interface &parser);
 
+// Parse a supplied DBG2 table, reporting unsupported or malformed devices as
+// errors rather than returning a partially initialized descriptor.
 lx::result<acpi_debug_port_descriptor>
 parse_acpi_dbg2_table (const acpi_dbg2_table &debug_table);
 

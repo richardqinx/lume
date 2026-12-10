@@ -33,6 +33,7 @@ extern "C"
 void *memcpy(void *dest, const void *src, size_t count);
 void *memmove(void *dest, const void *src, size_t count);
 void *memset(void *s, int c, size_t count);
+/* Entry points for sanitizer runtime code that must bypass interception. */
 void *__unsanitized_memcpy(void *dest, const void *src, size_t count);
 void *__unsanitized_memmove(void *dest, const void *src, size_t count);
 void *__unsanitized_memset(void *s, int c, size_t count);
@@ -52,11 +53,13 @@ char *strcpy(char *dest, const char *src);
 char *strncpy(char *dest, const char *src, size_t count);
 char *strcat(char *dest, const char *src);
 char *strncat(char *dest, const char *src, size_t count);
+/* Nonstandard bounded-copy/append helpers. */
 size_t strlcpy(char *dst, const char *src, size_t size);
 size_t strlcat(char *dst, const char *src, size_t size);
 char *strtok(char *s, const char *delim);
 int strcoll(const char *s1, const char *s2);
 size_t strxfrm(char *dest, const char *src, size_t n);
+/* Nonstandard case-insensitive comparisons. */
 int strnicmp(const char *s1, const char *s2, size_t count);
 int strncasecmp(const char *s1, const char *s2, size_t count);
 char *strstr(const char *s1, const char *s2);

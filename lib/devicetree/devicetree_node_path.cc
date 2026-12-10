@@ -17,8 +17,8 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// NodePath comparison logic for devicetree.
-// Adapted from Zircon's lib/devicetree/devicetree-node-path.cc.
+// NodePath comparison logic for devicetree. Adapted from Zircon's
+// lib/devicetree/devicetree-node-path.cc.
 
 #include <lib/devicetree/devicetree.h>
 #include <ktl/string_view.h>
@@ -30,6 +30,8 @@ namespace devicetree
 namespace
 {
 
+// Compare two ranges of string views pairwise. Return the first differing
+// pair, or the respective end iterator for any exhausted range.
 template <typename IterA, typename IterB>
 ktl::pair<IterA, IterB>
 compare_string_ranges (IterA start_a, IterA end_a, IterB start_b, IterB end_b)
@@ -43,7 +45,7 @@ compare_string_ranges (IterA start_a, IterA end_a, IterB start_b, IterB end_b)
       ++start_a;
       ++start_b;
     }
-  return {start_a, start_b};
+  return { start_a, start_b };
 }
 
 } // namespace
@@ -51,6 +53,8 @@ compare_string_ranges (IterA start_a, IterA end_a, IterB start_b, IterB end_b)
 node_path::comparison
 node_path::compare_with (const resolved_path &path) const
 {
+  // Increment directly: string_list iterators do not provide all the member
+  // types that a generic ktl::next implementation would require.
   auto next = [] (auto it) { return ++it; };
 
   const string_list<'/'> path_prefix = path.prefix_components ();
@@ -60,11 +64,13 @@ node_path::compare_with (const resolved_path &path) const
   const auto [this_prefix_it, path_prefix_it] = compare_string_ranges (
       begin (), end (), path_prefix_begin, path_prefix_end);
 
+  // Both ranges still have components: their prefixes differ.
   if (this_prefix_it != end () && path_prefix_it != path_prefix_end)
     {
       return comparison::MISMATCH;
     }
 
+  // This path ended before the other prefix: it is an ancestor.
   if (this_prefix_it == end () && path_prefix_it != path_prefix_end)
     {
       if (next (path_prefix_it) == path_prefix_end && path.suffix.empty ())
@@ -80,11 +86,13 @@ node_path::compare_with (const resolved_path &path) const
   const auto [this_suffix_it, path_suffix_it] = compare_string_ranges (
       this_prefix_it, end (), path_suffix_begin, path_suffix_end);
 
+  // Equal prefixes can still be followed by differing suffix components.
   if (this_suffix_it != end () && path_suffix_it != path_suffix_end)
     {
       return comparison::MISMATCH;
     }
 
+  // This path ended before the other suffix: again it is an ancestor.
   if (this_suffix_it == end () && path_suffix_it != path_suffix_end)
     {
       if (next (path_suffix_it) == path_suffix_end)
@@ -94,6 +102,7 @@ node_path::compare_with (const resolved_path &path) const
       return comparison::INDIRECT_ANCESTOR;
     }
 
+  // The other path ended first: this path is its descendant.
   if (this_suffix_it != end () && path_suffix_it == path_suffix_end)
     {
       if (next (this_suffix_it) == end ())
@@ -110,7 +119,7 @@ node_path::comparison
 node_path::compare_with (ktl::string_view path) const
 {
   LX_ASSERT (path.empty () || path[0] == '/');
-  return compare_with (resolved_path{.prefix = path});
+  return compare_with (resolved_path{ .prefix = path });
 }
 
 } // namespace devicetree

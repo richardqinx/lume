@@ -72,6 +72,10 @@ struct dummy_driver : public null::driver
   }
 };
 
+// ktl::visit is not pure-PIC-friendly. hwreg implements a limited version that
+// is pure-PIC-friendly and that works for the cases here. Reach in and steal
+// that instead of copying the implementation here, since there isn't any
+// particularly good "public" place to move it into instead.
 using hwreg::internal::visit;
 
 template <typename Driver, typename... Args>
@@ -93,6 +97,11 @@ concept selectable_driver = requires (Args &&...args) {
 namespace all
 {
 
+// uart::all::with_all_drivers<Template, Args...> instantiates the template
+// class Template<Args..., foo::Driver, bar::Driver, ...> for all the drivers
+// supported by this kernel build (foo, bar, ...). using a template that takes
+// a template template parameter is the only real way (short of macros) to have
+// a single list of the supported uart::xyz::Driver implementations.
 template <template <class... Drivers> class Template, typename... Args>
 using with_all_drivers
     = Template<Args..., null::driver, ns8250::mmio32_driver,
@@ -104,19 +113,46 @@ using with_all_drivers
     || (defined(UART_ALL_DRIVERS) && UART_ALL_DRIVERS)
                ns8250::pio_driver,
 #endif
+               // this is never used but permits a trailing comma above.
                internal::dummy_driver>;
 
+// The hardware support object underlying whichever kernel_driver type is the
+// active variant can be extracted into this type and then used to construct a
+// new uart::all::kernel_driver instantiation in a different environment.
+//
+// The underlying UartDriver types and ktl::variant hold only non-pointer data
+// that can be transferred directly from one environment to another, e.g. to
+// hand off from early boot code to the kernel.
 using driver = with_all_drivers<ktl::variant>;
 
+// this represents the a configuration tagged with a driver from the set of
+// available drivers. Helper methods allows us to generate a
+// `uart::all::Driver`.
+//
+// The provided configuration object has the following properties:
+//    * `uart_type` alias for the uart driver type.
+//    * `config_type` alias for `uart_type::config_type`.
+//    * `operator*()` and `operator()->` return reference and pointer to the underlying
+//    `config_type` object.
+//
+// Note: There is no driver `state` being held in this object, just the
+// configuration.
 template <typename UartDriver = driver> class config
 {
 public:
+  // Returns a `config` object if any supported driver provides a `try_match`
+  // static method that can be invoked with the provided arguments `args`.
+  // Otherwise `ktl::nullopt` is returned.
+  //
+  // Note: The matching order is determined by the position in the list of
+  // drivers.
   template <typename... Args>
   [[nodiscard]] static ktl::optional<config>
   match (const Args &...args)
   {
     ktl::optional<config> all_configs;
 
+    // Collapse `ktl::optional<T>` to `ktl::optional<config<...., T, ...>`.
     auto to_all_config = []<typename UartType> (
                              const ktl::optional<uart::config<UartType>> &cfg)
         -> ktl::optional<config>
@@ -128,6 +164,8 @@ public:
         return ktl::nullopt;
       };
 
+    // Turns variant size into a parameter pack and invokes extracts the
+    // variant arguments of `UartDriver` and attempts to match each.
     auto try_match_supported_driver
         = [&]<size_t... Is> (ktl::index_sequence<Is...>)
       {
@@ -135,6 +173,10 @@ public:
             (uart::internal::matchable_driver<
                  ktl::variant_alternative_t<Is, UartDriver>, const Args &...>
              && ...));
+        // Expand the parameter pack and abuse `ktl::optional` boolean
+        // evaluation, leading to chaining matches until the first time a Driver
+        // in the list returns a non-nullopt
+        // `ktl::optional<uart::config<Driver>>` object.
         ((all_configs = to_all_config (
               ktl::variant_alternative_t<Is, UartDriver>::try_match (args...)))
          || ...);
@@ -146,6 +188,14 @@ public:
     return all_configs;
   }
 
+  // Returns an empty `config` object if any supported driver provides a
+  // `try_select` static method that succeeds when invoked with `args`.
+  // Otherwise `ktl::nullopt` is returned. this allows separating driver type
+  // selection from the actual configuration, or partially filling the
+  // configuration.
+  //
+  // Note: The matching order is determined by the position in the list of the
+  // driver.
   template <typename... Args>
   [[nodiscard]] static ktl::optional<config>
   select (const Args &...args)
@@ -161,6 +211,8 @@ public:
         return cfg.has_value ();
       };
 
+    // Turns variant size into a parameter pack and invokes extracts the
+    // variant arguments of `UartDriver` and attempts to match each.
     auto try_select_supported_driver
         = [&]<size_t... Is> (ktl::index_sequence<Is...>)
       {
@@ -183,6 +235,7 @@ public:
   config (const config &) = default;
   config (config &&) noexcept = default;
 
+  // Constructor to obtain configurations from a Uart.
   template <typename Uart>
   explicit (false) config (const uart::config<Uart> &cfg) : m_configs (cfg)
   {
@@ -233,6 +286,7 @@ public:
     return *this;
   }
 
+  // visitor to access the active configuration object.
   template <typename T>
   void
   visit (T &&visitor)
@@ -277,6 +331,7 @@ get_config (const UartDriver &drv)
   return cfg;
 }
 
+// uart::all::kernel_driver is a variant across all the kernel_driver types.
 template <template <typename, io_register_type> class IoProvider,
           typename Sync, class IrqProvider = null_irq_provider,
           typename UartDriver = driver>
@@ -285,8 +340,11 @@ class kernel_driver
 public:
   using uart_type = UartDriver;
 
+  // In default-constructed state, it's the null driver.
   kernel_driver () = default;
 
+  // It can be copy-constructed from one of the supported uart::xyz::Driver
+  // types to hand off the hardware state from a different instantiation.
   template <typename T> explicit kernel_driver (const T &u) : m_variant (u) {}
 
   explicit kernel_driver (const uart_type &u) { *this = u; }
@@ -302,6 +360,7 @@ public:
           });
   }
 
+  // Assignment is another way to reinitialize the configuration.
   kernel_driver &
   operator= (const uart_type &u)
   {
@@ -331,12 +390,16 @@ public:
     return range;
   }
 
+  // Write out a string that parse_config() can read back to recreate the
+  // driver state. this doesn't preserve the driver state, only the
+  // configuration.
   void
   unparse (FILE *out = stdout) const
   {
     visit ([out] (const auto &active) { active.unparse (out); });
   }
 
+  // Apply f to selected driver.
   template <typename T, typename... Args>
   void
   visit (T &&f, Args &&...args)
@@ -345,6 +408,7 @@ public:
                      ktl::forward<Args> (args)...);
   }
 
+  // Apply f to selected driver.
   template <typename T, typename... Args>
   void
   visit (T &&f, Args &&...args) const
@@ -358,10 +422,13 @@ public:
   {
     uart_type drv;
     visit ([&drv] (auto &active) { drv = ktl::move (active).take_uart (); });
+    // moved-from state.
     m_variant.template emplace<ktl::monostate> ();
     return drv;
   }
 
+  // Returns true if the active `uart::kernel_driver<...>` is backed by
+  // `TargetUartDriver`.
   template <typename TargetUartDriver>
   [[nodiscard]] constexpr bool
   holds_alternative () const noexcept
@@ -403,6 +470,9 @@ private:
     return drv.mmio_range ();
   }
 
+  // The variant_visitor can be called exactly once, so its call operator has
+  // only the rvalue overload. When called on the ktl::monostate, it always
+  // crashes rather than invoking the delegate object.
   template <typename Delegate> struct variant_visitor
   {
     template <typename T, typename... Args>

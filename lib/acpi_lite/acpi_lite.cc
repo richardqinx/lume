@@ -33,6 +33,17 @@ namespace acpi_lite
 namespace
 {
 
+// Map a variable-length structure into memory.
+//
+// Perform a two-phase phys_to_ptr conversion:
+//
+//   1. We first read a fixed-sized header.
+//   2. We next determine the length of the structure by reading the fields.
+//   3. We finally map in the full size of the structure.
+//
+// This allows us to handle the common use-case where the number of bytes that
+// need to be accessed at a particular address cannot be determined until we
+// first read a header at that address.
 template <typename T>
 lx::result<const T *>
 map_structure (phys_mem_reader &reader, uintptr_t phys)
@@ -43,11 +54,14 @@ map_structure (phys_mem_reader &reader, uintptr_t phys)
       return result.take_error ();
     }
   const auto *header = static_cast<const T *> (result.value ());
+  // Ensure that the length looks reasonable.
   if (header->size () < sizeof (T))
     {
       return lx::error_result (LX_ERR_IO_DATA_INTEGRITY);
     }
 
+  // Get the number of bytes the full structure needs, as determined by its
+  // header.
   result = reader.phys_to_ptr (phys, header->size ());
   if (result.is_error ())
     {
@@ -59,6 +73,7 @@ map_structure (phys_mem_reader &reader, uintptr_t phys)
 bool
 validate_rsdp (const acpi_rsdp *rsdp) noexcept
 {
+  // Verify the rsdp signature.
   if (rsdp->sig1 != acpi_rsdp::SIGNATURE1
       || rsdp->sig2 != acpi_rsdp::SIGNATURE2)
     {
@@ -85,11 +100,13 @@ parse_rsdp (phys_mem_reader &reader, uintptr_t rsdp_pa)
     }
   const auto *rsdp_v1
       = static_cast<const acpi_rsdp *> (maybe_rsdp_v1.value ());
+  // Verify the v1 header details.
   if (!validate_rsdp (rsdp_v1))
     {
       return lx::error_result (LX_ERR_NOT_FOUND);
     }
 
+  // if this is just a v1 rsdp, parse it and finish up.
   if (rsdp_v1->revision < 2)
     {
       return lx::ok (root_system_table_details{
@@ -105,6 +122,7 @@ parse_rsdp (phys_mem_reader &reader, uintptr_t rsdp_pa)
     {
       return rsdp_v2.take_error ();
     }
+  // Validate the checksum of the larger structure.
   if (!acpi_checksum_valid (rsdp_v2.value (), rsdp_v2.value ()->length))
     {
       return lx::error_result (LX_ERR_NOT_FOUND);
@@ -130,6 +148,8 @@ find_rsdp_pc (phys_mem_reader &reader)
   const auto *bios_section
       = static_cast<const uint8_t *> (maybe_bios_section.value ());
 
+  // Try each 16-byte boundary in the BIOS area [0xe0000, 0xfffff] while enough
+  // bytes remain for an acpi_rsdp header.
   for (size_t offset = 0;
        offset <= BIOS_READ_ONLY_AREA_LENGTH - sizeof (acpi_rsdp); offset += 16)
     {
@@ -147,6 +167,7 @@ find_rsdp_pc (phys_mem_reader &reader)
 lx::result<root_system_table_details>
 find_root_tables (phys_mem_reader &physmem_reader, uintptr_t rsdp_pa)
 {
+  // if the user gave us an explicit rsdp, just use that directly.
   if (rsdp_pa != 0)
     {
       return parse_rsdp (physmem_reader, rsdp_pa);
@@ -176,6 +197,13 @@ acpi_checksum (const void *raw_buf, size_t len) noexcept
     {
       c = static_cast<uint8_t> (c + buf[i]);
     }
+  // The checksum is valid if the sum of bytes mod 256 == 0.
+  //
+  // We return "-c" here. This doesn't change a valid checksum, and allows code
+  // calculating checksums to use to code:
+  //
+  //   foo.checksum = acpi_checksum(&foo, sizeof(foo));
+  //
   return static_cast<uint8_t> (-c);
 }
 
@@ -194,19 +222,23 @@ validate_rsdt (phys_mem_reader &reader, uint32_t rsdt_pa, size_t *num_tables)
     {
       return rsdt.take_error ();
     }
+  // Ensure we have an RSDT signature.
   if (rsdt.value ()->header.sig != acpi_rsdt::SIGNATURE)
     {
       return lx::error_result (LX_ERR_NOT_FOUND);
     }
+  // Validate checksum.
   if (!acpi_checksum_valid (rsdt.value (), rsdt.value ()->header.length))
     {
       return lx::error_result (LX_ERR_IO_DATA_INTEGRITY);
     }
+  // Ensure this is a revision we understand.
   if (rsdt.value ()->header.revision != 1)
     {
       return lx::error_result (LX_ERR_NOT_SUPPORTED);
     }
 
+  // Compute the number of tables we have.
   *num_tables = (rsdt.value ()->header.length - sizeof (acpi_sdt_header))
                 / sizeof (uint32_t);
   return rsdt;
@@ -221,19 +253,23 @@ validate_xsdt (phys_mem_reader &reader, uint64_t xsdt_pa, size_t *num_tables)
     {
       return xsdt.take_error ();
     }
+  // Ensure we have an XSDT signature.
   if (xsdt.value ()->header.sig != acpi_xsdt::SIGNATURE)
     {
       return lx::error_result (LX_ERR_NOT_FOUND);
     }
+  // Validate checksum.
   if (!acpi_checksum_valid (xsdt.value (), xsdt.value ()->header.length))
     {
       return lx::error_result (LX_ERR_IO_DATA_INTEGRITY);
     }
+  // Ensure this is a revision we understand.
   if (xsdt.value ()->header.revision != 1)
     {
       return lx::error_result (LX_ERR_NOT_SUPPORTED);
     }
 
+  // Compute the number of tables we have.
   *num_tables = (xsdt.value ()->header.length - sizeof (acpi_sdt_header))
                 / sizeof (uint64_t);
   return xsdt;
@@ -246,6 +282,7 @@ acpi_parser::get_table_phys_addr (size_t index) const
     {
       return 0;
     }
+  // Get the physical address for the index'th table.
   return m_xsdt != nullptr ? static_cast<uintptr_t> (m_xsdt->addr64 (index))
                            : static_cast<uintptr_t> (m_rsdt->addr32 (index));
 }
@@ -258,6 +295,7 @@ acpi_parser::get_table_at_index (size_t index) const
     {
       return nullptr;
     }
+  // Map it in.
   return map_structure<acpi_sdt_header> (*m_reader, paddr).value_or (nullptr);
 }
 
@@ -273,10 +311,12 @@ get_table_by_signature (const acpi_parser_interface &parser,
         {
           continue;
         }
+      // continue searching if the header doesn't match.
       if (sig != header->sig)
         {
           continue;
         }
+      // if the checksum is invalid, keep searching.
       if (!acpi_checksum_valid (header, header->length))
         {
           continue;
@@ -296,6 +336,7 @@ acpi_parser::init (phys_mem_reader &physmem_reader, uintptr_t rsdp_pa)
       return root_tables.take_error ();
     }
 
+  // if an XSDT table exists, try using it first.
   if (root_tables.value ().xsdt_address != 0)
     {
       size_t num_tables = 0;
@@ -311,6 +352,7 @@ acpi_parser::init (phys_mem_reader &physmem_reader, uintptr_t rsdp_pa)
         }
     }
 
+  // Otherwise, try using the RSDT.
   if (root_tables.value ().rsdt_address != 0)
     {
       size_t num_tables = 0;
@@ -343,6 +385,7 @@ acpi_parser::dump_tables () const
       hexdump (m_rsdt, m_rsdt->header.length);
     }
 
+  // walk the table list
   for (size_t i = 0; i < m_num_tables; ++i)
     {
       const acpi_sdt_header *header = get_table_at_index (i);

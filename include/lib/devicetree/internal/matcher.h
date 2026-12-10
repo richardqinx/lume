@@ -39,15 +39,19 @@ enum class scan_state : uint8_t;
 namespace internal
 {
 
+// Each invocation must have the same result type, regardless of matcher type.
 template <typename Visitor, typename... Matchers>
 using visitor_result_type = ktl::invoke_result_t<
     Visitor, ktl::tuple_element_t<0, ktl::tuple<Matchers...>>, size_t>;
 
+// Visit each matcher together with its zero-based index in the argument pack.
 template <typename Visitor, size_t... Is, typename... Matchers>
 constexpr void
 for_each_matcher_impl (Visitor &&visitor, ktl::index_sequence<Is...>,
                        Matchers &&...matchers)
 {
+  // A void visitor cannot initialize an array element. Wrap it in a callable
+  // returning true so initializer evaluation orders the calls left to right.
   auto wrapper = [&] (auto &matcher, size_t index) -> bool
     {
       visitor (matcher, index);
@@ -72,6 +76,8 @@ for_each_matcher (Visitor &&visitor, Matchers &&...matchers)
                          ktl::forward<Matchers> (matchers)...);
 }
 
+// State held by match(), independently for each matcher: active, suspended for
+// a subtree, awaiting aliases, or finished. The mark borrows a walk node.
 template <typename ScanState> class matcher_visit_impl
 {
 public:
@@ -101,12 +107,14 @@ public:
       }
   }
 
+  // Suppress callbacks within the current node's subtree.
   void
   prune (const node_path &path) noexcept
   {
     m_mark = &path.back ();
   }
 
+  // Resume callbacks when leaving exactly the subtree marked by prune().
   void
   unprune (const node_path &path) noexcept
   {
@@ -116,6 +124,7 @@ public:
       }
   }
 
+  // An attempted alias resolution earns one additional scan.
   [[nodiscard]] constexpr size_t
   extra_alias_scan () const noexcept
   {
@@ -138,6 +147,8 @@ get_max_scans () noexcept
   return matcher_type::MAX_SCANS;
 }
 
+// Keep /aliases reachable even if no user matcher can progress without it.
+// Discovery must finish within one walk, whether /aliases exists or not.
 class alias_matcher
 {
 public:

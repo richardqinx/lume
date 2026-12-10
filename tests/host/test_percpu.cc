@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <ktl/array.h>
 #include <ktl/atomic.h>
 #include <lume/cpu_local.h>
 #include <lume/cpu_set.h>
@@ -150,15 +151,15 @@ test_atomic_cpu_set_concurrent ()
 
   atomic_cpu_set aset;
   constexpr size_t nthreads = 4;
-  cpu_id_t targets[nthreads] = {
+  ktl::array<cpu_id_t, nthreads> targets = {
     0,
     1,
     static_cast<cpu_id_t> (MAX_CPUS > 64 ? 63 : MAX_CPUS - 2),
     static_cast<cpu_id_t> (MAX_CPUS - 1),
   };
 
-  pthread_t tids[nthreads];
-  atomic_stress_ctx ctxs[nthreads];
+  ktl::array<pthread_t, nthreads> tids{};
+  ktl::array<atomic_stress_ctx, nthreads> ctxs{};
   for (size_t i = 0; i < nthreads; ++i)
     {
       ctxs[i] = { &aset, targets[i], 2000 };
@@ -176,7 +177,7 @@ test_atomic_cpu_set_concurrent ()
 // Mutual IPI ping-pong test verifying Zone 1 ipi_pending + arch_pause dispatch
 // and zero remote access to Zone 2 under TSan.
 constexpr int IPI_ROUNDS = 200;
-ktl::atomic<int> g_ipi_rx_count[2]{ 0, 0 };
+ktl::array<ktl::atomic<int>, 2> g_ipi_rx_count{};
 ktl::atomic<bool> g_ap_ready{ false };
 
 void

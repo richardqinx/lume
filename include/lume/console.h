@@ -17,7 +17,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// Kernel output console backend registry and panic output routing.
+// Kernel console backend registry and synchronous panic output interface.
 
 #ifndef LUME_CONSOLE_H
 #define LUME_CONSOLE_H
@@ -27,6 +27,7 @@
 
 #include <kbl/enum_bits.h>
 #include <ktl/string_view.h>
+#include <lume/compiler.h>
 #include <lume/klog.h>
 #include <lume/status.h>
 
@@ -37,7 +38,7 @@
 inline constexpr size_t CONSOLE_MAX_BACKENDS = CONFIG_CONSOLE_MAX_BACKENDS;
 static_assert (CONSOLE_MAX_BACKENDS >= 1 && CONSOLE_MAX_BACKENDS <= 32);
 
-enum class console_flags : uint32_t
+enum class LX_FLAG_ENUM console_flags : uint32_t
 {
   NONE = 0,
   PRIMARY = 1u << 0,
@@ -47,18 +48,54 @@ enum class console_flags : uint32_t
 };
 KBL_ENABLE_ENUM_BITS (console_flags)
 
-// Output-only kernel console backend (e.g. OpenSBI early console, lib/uart
-// driver, framebuffer, or debugcon).  Registered into a fixed atomic slot
-// table so panic output can traverse active backends lock-free.
+// Polymorphic output-only kernel console backend (e.g. OpenSBI early console,
+// lib/uart driver, framebuffer, or debugcon).  Registered into a fixed atomic
+// slot table so panic output can traverse active backends lock-free.
 //
-// `name`, `flags`, `min_level`, `ctx`, `write`, and `write_panic` are
-// immutable while the backend is registered so lock-free panic traversal has
-// no data races.
-struct console_backend
+// `name ()`, `flags ()`, and `min_level ()` are immutable while the backend is
+// registered so lock-free panic traversal has no data races.
+class console_backend
 {
-  const char *name = nullptr;
-  console_flags flags = console_flags::NONE;
-  log_level min_level = log_level::DEBUG;
+public:
+  constexpr console_backend () noexcept = default;
+  constexpr console_backend (ktl::string_view name,
+                             console_flags flags = console_flags::NONE,
+                             log_level min_level = log_level::DEBUG) noexcept
+      : m_name (name), m_flags (flags), m_min_level (min_level)
+  {
+  }
+
+  console_backend (const console_backend &) = delete;
+  console_backend &operator= (const console_backend &) = delete;
+  console_backend (console_backend &&) = delete;
+  console_backend &operator= (console_backend &&) = delete;
+
+  // Normal-mode output called by klog-dumper or early sync flush (NEVER called
+  // while holding klog_lock).
+  virtual void write (ktl::string_view text) noexcept = 0;
+
+  // Panic-mode output called by the owning panic CPU with local IRQs disabled
+  // after stop-other-CPUs.  Must not sleep or block on locks (e.g. lib/uart
+  // write<null_lock_policy> with blocking::NO).
+  virtual void write_panic (ktl::string_view text) noexcept = 0;
+
+  [[nodiscard]] ktl::string_view
+  name () const noexcept
+  {
+    return m_name;
+  }
+
+  [[nodiscard]] console_flags
+  flags () const noexcept
+  {
+    return m_flags;
+  }
+
+  [[nodiscard]] log_level
+  min_level () const noexcept
+  {
+    return m_min_level;
+  }
 
   // Per-backend O(1) klog read cursor and lap-drop counter (owned by
   // early_console_lock in EARLY_SYNC mode, or console_io_mutex in
@@ -66,16 +103,22 @@ struct console_backend
   klog_cursor cursor{};
   uint64_t dropped_count = 0;
 
-  void *ctx = nullptr;
+protected:
+  ~console_backend () = default;
 
-  // Normal-mode output called by klog-dumper or early sync flush (NEVER called
-  // while holding klog_lock).
-  void (*write) (void *ctx, ktl::string_view text) noexcept = nullptr;
+  void
+  configure (ktl::string_view name, console_flags flags,
+             log_level min_level) noexcept
+  {
+    m_name = name;
+    m_flags = flags;
+    m_min_level = min_level;
+  }
 
-  // Panic-mode output called by the owning panic CPU with local IRQs disabled
-  // after stop-other-CPUs.  Must not sleep or block on locks (e.g. lib/uart
-  // write<null_lock_policy> with blocking::NO).
-  void (*write_panic) (void *ctx, ktl::string_view text) noexcept = nullptr;
+private:
+  ktl::string_view m_name{};
+  console_flags m_flags = console_flags::NONE;
+  log_level m_min_level = log_level::DEBUG;
 };
 
 // Registers a console backend.  If REPLAY_BOOT is set, starts cursor at {0, 0}
@@ -98,16 +141,14 @@ console_replace_early (console_backend *old_early,
 void console_unregister (console_backend *be) noexcept;
 
 // Synchronously drains klog to all registered backends in EARLY_SYNC mode
-// (before klog_start_dumper ()).  Uses try_lock on early_console_lock so
-// nested IRQ/SMP writes never deadlock or race on backend cursors.
-void console_flush_early_sync () noexcept;
+// (used before klog_start_dumper () switches to asynchronous dumping).
+void console_flush_early () noexcept;
 
-// Lock-free panic output across all active backends providing write_panic ().
+// Writes directly to all registered backends via write_panic () on the owning
+// panic CPU.  No-op if no backends are registered.
 void console_write_panic (ktl::string_view text) noexcept;
 
-// Lock-free snapshot of the cursor to resume from during klog_panic_flush ()
-// (prefers the active PRIMARY backend, falling back to the first active
-// backend with write_panic ()).
-[[nodiscard]] klog_cursor console_panic_flush_cursor () noexcept;
+// Returns true iff at least one console backend is currently registered.
+[[nodiscard]] bool console_has_backends () noexcept;
 
 #endif // LUME_CONSOLE_H

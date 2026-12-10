@@ -45,6 +45,11 @@ public:
   {
   }
 
+  explicit register_mmio_scaled (uintptr_t mmio) noexcept
+      : m_mmio (reinterpret_cast<MMIO_PTR volatile ktl::byte *> (mmio))
+  {
+  }
+
   template <typename IntType>
   void
   write (IntType val, uint32_t offset) const noexcept

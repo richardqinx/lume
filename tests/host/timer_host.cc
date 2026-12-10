@@ -24,6 +24,7 @@
 
 #include <time.h>
 
+#include <ktl/array.h>
 #include <ktl/atomic.h>
 #include <lume/arch_cpu.h>
 #include <lume/arch_timer.h>
@@ -46,7 +47,7 @@ struct host_hw_timer
 
 ktl::atomic<bool> g_use_virtual{ true };
 ktl::atomic<int64_t> g_virtual_ticks{ 0 };
-host_hw_timer g_hw_timers[MAX_CPUS];
+ktl::array<host_hw_timer, MAX_CPUS> g_hw_timers{};
 
 [[nodiscard]] int64_t
 read_real_mono_ns () noexcept

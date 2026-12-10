@@ -27,6 +27,7 @@
 #include <stdlib.h>
 
 #include <kbl/auto_lock.h>
+#include <ktl/array.h>
 #include <ktl/atomic.h>
 #include <lume/context.h>
 #include <lume/cpu_local.h>
@@ -100,7 +101,7 @@ struct test_cpu_storage
   per_cpu_slab_cache slab{};
 };
 
-test_cpu_storage g_storage[TEST_CPUS];
+ktl::array<test_cpu_storage, TEST_CPUS> g_storage{};
 
 // Struct exercising Clang -Wthread-safety annotations on both lock types.
 struct guarded_state
@@ -465,8 +466,8 @@ test_spin_locks_concurrent ()
   g_stress_shared = &shared;
   host_set_ipi_handler (stress_ipi_handler);
 
-  pthread_t tids[TEST_CPUS];
-  stress_worker_arg args[TEST_CPUS];
+  ktl::array<pthread_t, TEST_CPUS> tids{};
+  ktl::array<stress_worker_arg, TEST_CPUS> args{};
   for (size_t i = 1; i < TEST_CPUS; ++i)
     {
       args[i] = { static_cast<cpu_id_t> (i), &shared };

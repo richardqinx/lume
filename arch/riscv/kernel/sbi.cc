@@ -28,6 +28,7 @@
 #include <inttypes.h>
 #include <stdint.h>
 
+#include <ktl/array.h>
 #include <ktl/string_view.h>
 #include <libc/stdio.h>
 #include <libc/string-file.h>
@@ -139,8 +140,8 @@ riscv_sbi_init () noexcept
              (spec >> 24) & 0x7fu, spec & ((uint64_t{ 1 } << 24) - 1u),
              impl_id, impl_ver);
 
-  char ext_buf[128];
-  string_file sf ({ ext_buf, sizeof (ext_buf) });
+  ktl::array<char, 128> ext_buf{};
+  string_file sf ({ ext_buf.data (), ext_buf.size () });
   for_every_extension (
       [&sf] (sbi_extension ext, const char *name, arch::riscv_sbi_eid) noexcept
         {

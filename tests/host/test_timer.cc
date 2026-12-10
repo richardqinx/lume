@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include <ktl/array.h>
 #include <ktl/atomic.h>
 #include <lume/context.h>
 #include <lume/cpu_local.h>
@@ -81,14 +82,14 @@ struct cpu_bundle
   per_cpu_slab_cache slab{};
 };
 
-cpu_bundle g_bundles[TEST_CPUS];
+ktl::array<cpu_bundle, TEST_CPUS> g_bundles{};
 
 // Observers for strong overrides of weak contract hooks.
 ktl::atomic<uint32_t> g_preempt_ticks{ 0 };
 ktl::atomic<time_ns_t> g_last_preempt_now{ 0 };
 ktl::atomic<time_ns_t> g_rearm_preempt_next{ TIME_INFINITE };
 
-ktl::atomic<uint32_t> g_ktimer_wakes[TEST_CPUS]{};
+ktl::array<ktl::atomic<uint32_t>, TEST_CPUS> g_ktimer_wakes{};
 ktl::atomic<uint32_t> g_cancel_done_notifies{ 0 };
 
 } // namespace
@@ -290,7 +291,7 @@ test_time_timelines_and_calibration ()
 struct order_log
 {
   static constexpr size_t CAP = 64;
-  time_ns_t fired_times[CAP]{};
+  ktl::array<time_ns_t, CAP> fired_times{};
   size_t count = 0;
 };
 
@@ -322,7 +323,7 @@ test_wavl_ordering_and_slack_coalescing ()
   // 2a. Insert 64 timers with shuffled + duplicate deadlines; verify strict
   // non-decreasing firing order and hw timer stop when drained.
   constexpr size_t n = 64;
-  timer timers[n];
+  ktl::array<timer, n> timers;
   order_log log;
   for (size_t i = 0; i < n; ++i)
     {
@@ -772,8 +773,8 @@ test_concurrent_offline_drain_and_cross_cpu_cancel ()
       }
 
       constexpr size_t per_cpu = 12;
-      timer mono1[per_cpu];
-      timer mono2[per_cpu];
+      ktl::array<timer, per_cpu> mono1;
+      ktl::array<timer, per_cpu> mono2;
       timer boot1 (clock_id::BOOT, timer_mode::HARD_IRQ);
       timer boot2 (clock_id::BOOT, timer_mode::HARD_IRQ);
 

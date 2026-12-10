@@ -65,10 +65,12 @@
 #if defined(__clang__)
 #define LX_UNINITIALIZED __attribute__ ((__uninitialized__))
 #define LX_ANALYZER_CREATE_SINK __attribute__ ((__analyzer_noreturn__))
+#define LX_FLAG_ENUM __attribute__ ((__flag_enum__))
 #define LX_EXTERNALLY_VISIBLE
 #else
 #define LX_UNINITIALIZED
 #define LX_ANALYZER_CREATE_SINK
+#define LX_FLAG_ENUM
 #define LX_EXTERNALLY_VISIBLE __attribute__ ((__externally_visible__))
 #endif
 

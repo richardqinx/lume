@@ -21,10 +21,11 @@
 
 #include <lume/cpu_local.h>
 
+#include <ktl/array.h>
 #include <lume/assert.h>
 #include <lume/compiler.h>
 
-alignas (CACHE_LINE_SIZE) constinit cpu_local g_cpus[MAX_CPUS]{};
+alignas (CACHE_LINE_SIZE) constinit ktl::array<cpu_local, MAX_CPUS> g_cpus{};
 constinit ktl::atomic<uint32_t> g_cpu_count{ 0 };
 constinit atomic_cpu_set g_online_cpus{};
 

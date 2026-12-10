@@ -25,6 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <ktl/array.h>
 #include <ktl/string_view.h>
 #include <libc/stdarg.h>
 #include <lume/compiler.h>
@@ -105,7 +106,7 @@ static_assert (KLOG_MAX_DATA >= 200u);
 struct klog_record
 {
   klog_record_hdr hdr;
-  char data[KLOG_MAX_DATA];
+  ktl::array<char, KLOG_MAX_DATA> data;
 };
 static_assert (sizeof (klog_record) == KLOG_MAX_RECORD);
 

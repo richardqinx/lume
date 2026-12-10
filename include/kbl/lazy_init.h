@@ -26,14 +26,97 @@
 #define KBL_LAZY_INIT_H
 
 #include <ktl/atomic.h>
+#include <ktl/new.h>
+#include <ktl/type_traits.h>
 #include <ktl/utility.h>
+#include <lume/assert.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <lume/assert.h>
-#include <ktl/new.h>
 
 namespace kbl
 {
+
+namespace detail
+{
+
+struct lazy_init_empty
+{
+};
+
+// Storage for trivially destructible T: keeps the union trivially destructible
+// while preserving constexpr address retrieval.
+template <typename T, bool = ktl::is_trivially_destructible_v<T>>
+union lazy_init_storage
+{
+  constexpr lazy_init_storage () noexcept : dummy () {}
+  ~lazy_init_storage () = default;
+
+  [[nodiscard]] constexpr T &
+  operator* () noexcept
+  {
+    return value;
+  }
+
+  [[nodiscard]] constexpr const T &
+  operator* () const noexcept
+  {
+    return value;
+  }
+
+  [[nodiscard]] constexpr T *
+  get_address () noexcept
+  {
+    return &value;
+  }
+
+  [[nodiscard]] constexpr const T *
+  get_address () const noexcept
+  {
+    return &value;
+  }
+
+  lazy_init_empty dummy;
+  T value;
+};
+
+// Storage for non-trivially destructible T: empty destructor suppresses T's
+// destructor while preserving constexpr address retrieval.  Kernel builds pass
+// -fno-use-cxa-atexit (and -fno-c++-static-destructors under Clang) so global
+// lazy_init instances never register exit destructors.
+template <typename T> union lazy_init_storage<T, false>
+{
+  constexpr lazy_init_storage () noexcept : dummy () {}
+  ~lazy_init_storage () {}
+
+  [[nodiscard]] constexpr T &
+  operator* () noexcept
+  {
+    return value;
+  }
+
+  [[nodiscard]] constexpr const T &
+  operator* () const noexcept
+  {
+    return value;
+  }
+
+  [[nodiscard]] constexpr T *
+  get_address () noexcept
+  {
+    return &value;
+  }
+
+  [[nodiscard]] constexpr const T *
+  get_address () const noexcept
+  {
+    return &value;
+  }
+
+  lazy_init_empty dummy;
+  T value;
+};
+
+} // namespace detail
 
 enum class lazy_init_check
 {
@@ -56,8 +139,7 @@ public:
   static void
   initialize (T *storage, Args &&...args)
   {
-    ::new (static_cast<void *> (storage))
-        T (ktl::forward<Args> (args)...);
+    ::new (static_cast<void *> (storage)) T (ktl::forward<Args> (args)...);
   }
 };
 
@@ -81,72 +163,61 @@ public:
   T &
   initialize (Args &&...args)
   {
-    lazy_init_access::initialize (&m_storage.value,
+    lazy_init_access::initialize (m_storage.get_address (),
                                   ktl::forward<Args> (args)...);
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] T &
   get () noexcept
   {
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] const T &
   get () const noexcept
   {
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] constexpr T *
   get_address_unchecked () noexcept
   {
-    return &m_storage.value;
+    return m_storage.get_address ();
   }
 
   [[nodiscard]] constexpr const T *
   get_address_unchecked () const noexcept
   {
-    return &m_storage.value;
+    return m_storage.get_address ();
   }
 
   [[nodiscard]] T *
-  operator-> () noexcept
+  operator->() noexcept
   {
-    return &m_storage.value;
+    return &get ();
   }
 
   [[nodiscard]] const T *
-  operator-> () const noexcept
+  operator->() const noexcept
   {
-    return &m_storage.value;
+    return &get ();
   }
 
   [[nodiscard]] T &
   operator* () noexcept
   {
-    return m_storage.value;
+    return get ();
   }
 
   [[nodiscard]] const T &
   operator* () const noexcept
   {
-    return m_storage.value;
+    return get ();
   }
 
 private:
-  union storage
-  {
-    constexpr storage () noexcept : dummy () {}
-    ~storage () {}
-
-    struct empty
-    {
-    } dummy;
-    T value;
-  };
-
-  storage m_storage;
+  detail::lazy_init_storage<T> m_storage;
 };
 
 template <typename T>
@@ -165,12 +236,11 @@ public:
   T &
   initialize (Args &&...args)
   {
-    LX_ASSERT_MSG (!m_initialized,
-                   "lazy_init: duplicate initialization");
-    lazy_init_access::initialize (&m_storage.value,
+    LX_ASSERT_MSG (!m_initialized, "lazy_init: duplicate initialization");
+    lazy_init_access::initialize (m_storage.get_address (),
                                   ktl::forward<Args> (args)...);
     m_initialized = true;
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] bool
@@ -183,36 +253,36 @@ public:
   get () noexcept
   {
     assert_initialized ();
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] const T &
   get () const noexcept
   {
     assert_initialized ();
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] constexpr T *
   get_address_unchecked () noexcept
   {
-    return &m_storage.value;
+    return m_storage.get_address ();
   }
 
   [[nodiscard]] constexpr const T *
   get_address_unchecked () const noexcept
   {
-    return &m_storage.value;
+    return m_storage.get_address ();
   }
 
   [[nodiscard]] T *
-  operator-> () noexcept
+  operator->() noexcept
   {
     return &get ();
   }
 
   [[nodiscard]] const T *
-  operator-> () const noexcept
+  operator->() const noexcept
   {
     return &get ();
   }
@@ -233,22 +303,10 @@ private:
   void
   assert_initialized () const noexcept
   {
-    LX_ASSERT_MSG (m_initialized,
-                   "lazy_init: accessed before initialization");
+    LX_ASSERT_MSG (m_initialized, "lazy_init: accessed before initialization");
   }
 
-  union storage
-  {
-    constexpr storage () noexcept : dummy () {}
-    ~storage () {}
-
-    struct empty
-    {
-    } dummy;
-    T value;
-  };
-
-  storage m_storage;
+  detail::lazy_init_storage<T> m_storage;
   bool m_initialized = false;
 };
 
@@ -268,45 +326,45 @@ public:
   T &
   initialize (Args &&...args)
   {
-    uint32_t expected = state_uninitialized;
+    uint32_t expected = STATE_UNINITIALIZED;
     const bool won = m_state.compare_exchange_strong (
-        expected, state_initializing, ktl::memory_order_relaxed);
+        expected, STATE_INITIALIZING, ktl::memory_order_relaxed);
     LX_ASSERT_MSG (won, "lazy_init: duplicate initialization");
 
-    lazy_init_access::initialize (&m_storage.value,
+    lazy_init_access::initialize (m_storage.get_address (),
                                   ktl::forward<Args> (args)...);
-    m_state.store (state_initialized, ktl::memory_order_release);
-    return m_storage.value;
+    m_state.store (STATE_INITIALIZED, ktl::memory_order_release);
+    return *m_storage;
   }
 
   [[nodiscard]] bool
   is_initialized () const noexcept
   {
-    return m_state.load (ktl::memory_order_acquire) == state_initialized;
+    return m_state.load (ktl::memory_order_acquire) == STATE_INITIALIZED;
   }
 
   [[nodiscard]] T &
   get () noexcept
   {
     assert_initialized ();
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] const T &
   get () const noexcept
   {
     assert_initialized ();
-    return m_storage.value;
+    return *m_storage;
   }
 
   [[nodiscard]] T *
-  operator-> () noexcept
+  operator->() noexcept
   {
     return &get ();
   }
 
   [[nodiscard]] const T *
-  operator-> () const noexcept
+  operator->() const noexcept
   {
     return &get ();
   }
@@ -326,41 +384,30 @@ public:
   [[nodiscard]] constexpr T *
   get_address_unchecked () noexcept
   {
-    return &m_storage.value;
+    return m_storage.get_address ();
   }
 
   [[nodiscard]] constexpr const T *
   get_address_unchecked () const noexcept
   {
-    return &m_storage.value;
+    return m_storage.get_address ();
   }
 
 private:
-  static constexpr uint32_t state_uninitialized = 0;
-  static constexpr uint32_t state_initializing = 1;
-  static constexpr uint32_t state_initialized = 2;
+  static constexpr uint32_t STATE_UNINITIALIZED = 0;
+  static constexpr uint32_t STATE_INITIALIZING = 1;
+  static constexpr uint32_t STATE_INITIALIZED = 2;
 
   void
   assert_initialized () const noexcept
   {
     LX_ASSERT_MSG (m_state.load (ktl::memory_order_acquire)
-                       == state_initialized,
+                       == STATE_INITIALIZED,
                    "lazy_init: accessed before initialization");
   }
 
-  union storage
-  {
-    constexpr storage () noexcept : dummy () {}
-    ~storage () {}
-
-    struct empty
-    {
-    } dummy;
-    T value;
-  };
-
-  storage m_storage;
-  ktl::atomic<uint32_t> m_state{ state_uninitialized };
+  detail::lazy_init_storage<T> m_storage;
+  ktl::atomic<uint32_t> m_state{ STATE_UNINITIALIZED };
 };
 
 template <typename T, lazy_init_check Check>

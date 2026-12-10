@@ -21,6 +21,7 @@
 
 #include <lume/context.h>
 
+#include <ktl/array.h>
 #include <lume/assert.h>
 #include <lume/compiler.h>
 #include <lume/task.h>
@@ -158,7 +159,7 @@ synchronize_preempt () noexcept
       return;
     }
 
-  uint64_t snap_qs[MAX_CPUS]{};
+  ktl::array<uint64_t, MAX_CPUS> snap_qs{};
   pending.for_each (
       [&snap_qs] (cpu_id_t id) noexcept
         {

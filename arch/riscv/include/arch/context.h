@@ -24,11 +24,13 @@
 
 #include <stdint.h>
 
+#include <ktl/array.h>
+
 struct arch_context
 {
   uintptr_t ra = 0;
   uintptr_t sp = 0;
-  uintptr_t s[12]{};
+  ktl::array<uintptr_t, 12> s{};
 };
 
 #endif // ARCH_RISCV_CONTEXT_H

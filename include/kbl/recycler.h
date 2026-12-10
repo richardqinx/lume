@@ -29,9 +29,63 @@
 namespace kbl
 {
 
+// recyclable<T> lets a managed-pointer user control what happens when the
+// pointer implementation decides that an object's lifetime has ended.
+//
+// A factory may hand out unique or reference-counted pointers but want to do
+// something other than immediately running the destructor and freeing storage
+// when the last owner releases an object.  Examples include:
+//
+//   1. Returning a reusable object to a private free list when constructing
+//      and destroying it would be expensive.
+//   2. Deferring destruction to a worker because the releasing context is
+//      too high priority to pay the cost, or cannot perform cleanup at all.
+//      For example, an IRQ-time release may require thread-context cleanup.
+//   3. Retaining the object for some internal bookkeeping purpose.
+//
+// Derive T from recyclable<T> and implement a non-static void kbl_recycle ().
+// T must have no cv-qualifiers, even when the pointers handed to callers do.
+// The hook must be public or accessible through friendship with recyclable<T>.
+//
+// kbl::ref_ptr detects this mix-in and invokes the hook on final release.
+// ktl::unique_ptr uses its supplied deleter: a factory using unique ownership
+// must provide a recycling-aware deleter rather than expect default_delete to
+// discover the hook automatically.
+//
+// For example, a factory handing out const foo objects can use the following
+// shape.  destroy_foo denotes its allocator-specific destruction/reclamation
+// routine; recycling itself may keep the existing object's lifetime intact.
+//
+//   class foo : public kbl::recyclable<foo>
+//   {
+//   public:
+//     // Public object operations go here.
+//
+//   private:
+//     friend class kbl::recyclable<foo>;
+//
+//     void kbl_recycle ()
+//     {
+//       if (should_recycle ())
+//         {
+//           do_recycle_stuff ();
+//         }
+//       else
+//         {
+//           destroy_foo (this);
+//         }
+//     }
+//   };
+//
+// The intended entry point is a managed-pointer release.  A caller can also
+// invoke kbl_recycle directly if it is accessible, but must honor the same
+// ownership and lifetime conditions as that release path.
+
 // Default template rejects cv-qualified T with a clear diagnostic.
-template <typename T, typename = void>
-class recyclable
+// A definition rather than a forward declaration gives a useful diagnostic
+// for recyclable<const foo>.  The dependent assertion is instantiated only
+// when that unsupported specialization is actually used.
+template <typename T, typename = void> class recyclable
 {
   static_assert (!ktl::is_same_v<T, T>,
                  "kbl::recyclable<T> must not specify cv-qualifiers for T; "
@@ -42,12 +96,15 @@ class recyclable
 namespace detail
 {
 
+// A type is recyclable when it derives from recyclable<remove_cv_t<T>>.
 template <typename T>
 inline constexpr bool has_kbl_recycle_v
     = ktl::is_base_of_v<::kbl::recyclable<ktl::remove_cv_t<T>>, T>;
 
-template <typename T, typename = void>
-struct recycler
+// Friend helper permitted to invoke the private recycling thunk.  Although
+// C++23 supports if constexpr at callers, this implementation retains the
+// helper as the access boundary; its unsupported specialization must not run.
+template <typename T, typename = void> struct recycler
 {
   static inline void
   recycle (T *)
@@ -73,6 +130,8 @@ template <typename T>
 class recyclable<T, ktl::enable_if_t<ktl::is_same_v<ktl::remove_cv_t<T>, T>>>
 {
 private:
+  // All cv-forms can reach the same unqualified hook, so pointer users need
+  // not remove qualifiers themselves to dispatch a recycling operation.
   friend struct ::kbl::detail::recycler<T>;
   friend struct ::kbl::detail::recycler<const T>;
   friend struct ::kbl::detail::recycler<volatile T>;
@@ -81,11 +140,13 @@ private:
   static void
   kbl_recycle_thunk (T *ptr)
   {
-    static_assert (ktl::is_same_v<decltype (&T::kbl_recycle),
-                                  void (T::*) (void)>,
-                   "kbl_recycle() must be a non-static member function with "
-                   "signature 'void kbl_recycle()' visible to "
-                   "kbl::recyclable<T>");
+    // Friendship exposes the hook without making it a public object method.
+    // Enforce its exact non-static member signature before dispatching.
+    static_assert (
+        ktl::is_same_v<decltype (&T::kbl_recycle), void (T::*) (void)>,
+        "kbl_recycle() must be a non-static member function with "
+        "signature 'void kbl_recycle()' visible to "
+        "kbl::recyclable<T>");
     ptr->kbl_recycle ();
   }
 };

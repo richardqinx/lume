@@ -25,6 +25,7 @@
 #define KBL_CANARY_H
 
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <lume/assert.h>
 
@@ -73,7 +74,8 @@ magic (const char *str)
 //
 // If the value is not ASCII, you can directly use an integer literal to
 // instantiate the class.  The value must be storable in a uint32_t.  For this
-// example, use 0x12345678.  Add a member of type kbl::canary<0x12345678> to the
+// example, use 0x12345678.  UINT32_MAX is reserved for invalid string magic.
+// Add a member of type kbl::canary<0x12345678> to the
 // class you'd like to guard.  As above, it will be automatically checked on
 // destruction and can be manually asserted against.
 template <uint32_t magic_value> class canary

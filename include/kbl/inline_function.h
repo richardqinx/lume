@@ -148,6 +148,27 @@ is_null_callable (const T &target) noexcept
 // Example:
 //   kbl::inline_function<int (int)> add = [x] (int y) { return x + y; };
 //   int z = add (3);
+//
+// Signature specifies the call expression, e.g. void (int) or int (int).
+// Move-only targets, including lambdas capturing owned resources, are allowed;
+// copying the wrapper is not.  Move construction/assignment transfers the
+// target and leaves the source empty.  Assigning nullptr or reset releases it.
+//
+// The capacity is rounded up to sizeof (void *); a zero request still reserves
+// one word.  Targets must fit that capacity, have at most pointer alignment,
+// and be nothrow move-constructible.  Oversized/over-aligned targets fail at
+// compile time instead of falling back to heap allocation.
+//
+// A null function/member pointer or nullptr creates an empty wrapper.  Check
+// operator bool or compare with nullptr before an optional call: invoking an
+// empty wrapper asserts.  operator() is const on the wrapper but may invoke a
+// mutable target.  It does not imply thread-safe access to that target.
+//
+// This is the inline-only part of the upstream function facility.  It has no
+// allocating fallback, shared-target share (), or target-introspection API.
+// Unlike upstream's explicitly deleted callback-to-function conversions, the
+// generic callable constructor accepts any compatible target that fits; a
+// run-once target remains run-once even when stored in an inline_function.
 template <typename Signature,
           size_t InlineTargetSize = DEFAULT_INLINE_TARGET_SIZE>
 class inline_function;
@@ -165,6 +186,7 @@ class inline_function<Result (Args...), InlineTargetSize>
 public:
   using result_type = Result;
 
+  // Construct an empty wrapper; invoking it is an error.
   constexpr inline_function () noexcept : m_ops (&internal::NULL_TARGET_OPS) {}
 
   constexpr inline_function (decltype (nullptr)) noexcept : inline_function ()
@@ -174,12 +196,15 @@ public:
   inline_function (const inline_function &) = delete;
   inline_function &operator= (const inline_function &) = delete;
 
+  // Transfer the target and leave other empty without allocating.
   inline_function (inline_function &&other) noexcept
       : m_ops (ktl::exchange (other.m_ops, &internal::NULL_TARGET_OPS))
   {
     m_ops->move (other.m_storage, m_storage);
   }
 
+  // Bind a callable with a compatible signature.  Null function/member
+  // pointers select the empty state; functors must provide the required call.
   template <
       typename Callable, typename Decayed = ktl::decay_t<Callable>,
       typename = ktl::enable_if_t<
@@ -190,8 +215,10 @@ public:
     initialize_target (ktl::forward<Callable> (target));
   }
 
+  // Release the target and any resources owned by its captures.
   ~inline_function () noexcept { m_ops->destroy (m_storage); }
 
+  // Clear the target.  Subsequent invocation requires binding a new one.
   inline_function &
   operator= (decltype (nullptr)) noexcept
   {
@@ -199,6 +226,7 @@ public:
     return *this;
   }
 
+  // Release this target and transfer other's, leaving other empty.
   inline_function &
   operator= (inline_function &&other) noexcept
   {
@@ -211,6 +239,8 @@ public:
     return *this;
   }
 
+  // Replace the target with a compatible callable, using the same inline
+  // capacity, alignment, and nothrow-move requirements as construction.
   template <
       typename Callable, typename Decayed = ktl::decay_t<Callable>,
       typename = ktl::enable_if_t<
@@ -224,6 +254,7 @@ public:
     return *this;
   }
 
+  // True only while a nonempty target is bound.
   [[nodiscard]] explicit
   operator bool () const noexcept
   {
@@ -242,6 +273,7 @@ public:
     return !static_cast<bool> (fn);
   }
 
+  // Destroy the target and restore the null state.
   void
   reset () noexcept
   {
@@ -249,6 +281,7 @@ public:
     m_ops = &internal::NULL_TARGET_OPS;
   }
 
+  // Exchange targets by move, without copying them or allocating storage.
   void
   swap (inline_function &other) noexcept
   {
@@ -261,6 +294,7 @@ public:
     *this = ktl::move (tmp);
   }
 
+  // Invoke the target with forwarded arguments; assert if it is empty.
   Result
   operator() (Args... args) const
   {
@@ -300,6 +334,27 @@ private:
 
 // Run-once move-only inline callable wrapper.  The stored target is moved out
 // and destroyed on the first invocation, leaving the callback empty.
+//
+// A callback can own a move-only target and release its captured resources
+// after the invocation completes.  The wrapper is emptied before the target
+// runs, so a re-entrant observer sees it as already consumed.  A consumed
+// callback has the same null/bool state as one assigned nullptr; invoking it
+// again asserts rather than silently skipping the call.
+//
+// Use inline_function when repeated invocation is intended.  Both facilities
+// have the same fixed inline-storage restrictions and allocate nothing.
+// There is no share () facility: moving transfers the sole callable wrapper.
+// To coordinate service/timeout completion paths, callers must supply their
+// own shared state and synchronization instead of copying this callback.
+// Checking and invoking a callback across threads requires external locking;
+// run-once semantics alone do not make concurrent calls safe.
+//
+// Example:
+//   kbl::inline_callback<void (bool)> complete = handle_completion;
+//   if (complete)
+//     {
+//       complete (true); // Subsequent checks observe an empty callback.
+//     }
 template <typename Signature,
           size_t InlineTargetSize = DEFAULT_INLINE_TARGET_SIZE>
 class inline_callback;
@@ -310,6 +365,7 @@ class inline_callback<Result (Args...), InlineTargetSize>
 public:
   using result_type = Result;
 
+  // Default/null construction has no target; move transfers its pending call.
   constexpr inline_callback () noexcept = default;
   constexpr inline_callback (decltype (nullptr)) noexcept {}
   inline_callback (const inline_callback &) = delete;
@@ -317,6 +373,7 @@ public:
   inline_callback (inline_callback &&) noexcept = default;
   inline_callback &operator= (inline_callback &&) noexcept = default;
 
+  // Bind a compatible target that satisfies inline_function's storage rules.
   template <typename Callable,
             typename = ktl::enable_if_t<
                 !ktl::is_same_v<ktl::remove_cvref_t<Callable>, inline_callback>
@@ -327,6 +384,7 @@ public:
   {
   }
 
+  // Discard an uncalled target and any captured resources.
   inline_callback &
   operator= (decltype (nullptr)) noexcept
   {
@@ -334,6 +392,7 @@ public:
     return *this;
   }
 
+  // True only while the callback has an unconsumed target.
   [[nodiscard]] explicit
   operator bool () const noexcept
   {
@@ -352,12 +411,15 @@ public:
     return !static_cast<bool> (cb);
   }
 
+  // Cancel a pending invocation without calling the target.
   void
   reset () noexcept
   {
     m_fn.reset ();
   }
 
+  // Empty the wrapper before invoking the moved target.  The local owns its
+  // captures until this call returns, even if the target destroys the wrapper.
   Result
   operator() (Args... args)
   {

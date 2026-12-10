@@ -41,6 +41,7 @@ namespace kbl
 // hard_int provides simple equality and a less-than operator (so the type can
 // be used with ordered containers), but does not provide other comparison or
 // arithmetic operations.
+// C++23 rewrites != through operator==, without a separate inequality member.
 //
 // hard_int types are appropriate for opaque identifiers, such as database IDs,
 // resource IDs, etc.  If arithmetic needs to be performed, consider instead
@@ -57,9 +58,9 @@ namespace kbl
 //     cat_id cat (451);
 //     dog1 + 1;                      <-- Compile error
 //     dog1 + dog2;                   <-- Compile error
-//     static_assert (dog1 == 1);     <-- Compile error
+//     assert (dog1 == 1);            <-- Compile error
 //     assert (dog1 == dog2);         <-- Allowed
-//     static_assert (dog1 != dog2);  <-- Allowed
+//     assert (dog1 != dog2);         <-- Allowed
 //     assert (dog1.value () == 40);  <-- Allowed
 //     dog1 = dog2;                   <-- Allowed
 //     cat = dog1;                    <-- Compile error

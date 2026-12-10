@@ -29,10 +29,18 @@
 namespace kbl
 {
 
-template <typename Fn>
-class [[nodiscard]] scope_exit
+// Move-only RAII wrapper for a callable taking no arguments.  The pending
+// action runs on scope exit unless canceled, called early, or moved to another
+// scope.  This wrapper is not thread-safe.
+//
+// Unlike the upstream deferred_action, scope_exit has no empty default
+// construction, target reassignment, or move assignment.  Construct it with
+// the desired action, transfer it with the move constructor, and use call or
+// cancel to discharge that action explicitly.  See defer below for examples.
+template <typename Fn> class [[nodiscard]] scope_exit
 {
 public:
+  // Construct a pending action by moving or copying its callable target.
   constexpr explicit scope_exit (Fn &&fn) noexcept (
       ktl::is_nothrow_move_constructible_v<Fn>)
       : m_fn (ktl::move (fn))
@@ -41,6 +49,7 @@ public:
 
   constexpr explicit scope_exit (const Fn &fn) : m_fn (fn) {}
 
+  // Transfer the pending action, leaving other without an action to invoke.
   constexpr scope_exit (scope_exit &&other) noexcept (
       ktl::is_nothrow_move_constructible_v<Fn>)
       : m_fn (ktl::move (other.m_fn))
@@ -52,23 +61,25 @@ public:
   scope_exit &operator= (const scope_exit &) = delete;
   scope_exit &operator= (scope_exit &&) = delete;
 
+  // True if an action remains pending.
   [[nodiscard]] constexpr explicit
   operator bool () const noexcept
   {
     return m_fn.has_value ();
   }
 
-  constexpr ~scope_exit ()
-  {
-    call ();
-  }
+  // Invoke and release a pending action, if one remains.
+  constexpr ~scope_exit () { call (); }
 
+  // Release the pending action without invoking it.
   constexpr void
   cancel () noexcept
   {
     m_fn.reset ();
   }
 
+  // Invoke the action now and disarm the wrapper.  Moving the callable to a
+  // local and clearing m_fn before invocation protects against re-entrancy.
   constexpr void
   call ()
   {
@@ -84,6 +95,31 @@ private:
   ktl::optional<Fn> m_fn;
 };
 
+// Defer a no-argument callable until the returned wrapper leaves scope.
+//
+//   void greeting ()
+//   {
+//     auto goodbye = kbl::defer ([] { puts ("Goodbye!"); });
+//     puts ("Hello...");
+//   }
+//
+// This prints Hello... followed by Goodbye!.  Cancellation prevents execution:
+//
+//   void do_nothing ()
+//   {
+//     auto action = kbl::defer ([] { puts ("I'm not here."); });
+//     action.cancel ();
+//   }
+//
+// To execute one action and then arm a replacement, use separate guards rather
+// than the target/move assignment supplied by upstream deferred_action:
+//
+//   void replace_action ()
+//   {
+//     auto first = kbl::defer ([] { puts ("This runs first."); });
+//     first.call ();
+//     auto next = kbl::defer ([] { puts ("This runs afterwards."); });
+//   }
 template <typename Fn>
 [[nodiscard]] constexpr scope_exit<ktl::decay_t<Fn>>
 defer (Fn &&fn)

@@ -50,11 +50,24 @@ template <typename T> [[nodiscard]] T *leak_to_raw_ptr (ref_ptr<T> *ptr);
 // T (typically deriving from kbl::ref_counted<T>).  When the reference count
 // reaches 0, invokes T::kbl_recycle() if T derives from kbl::recyclable<T>,
 // otherwise deletes the object.
+//
+// T must implement the add_ref/release contract of kbl::ref_counted<T>.
+// Apart from initial adoption, the interface follows a subset of the standard
+// shared_ptr interface.  There is no weak-pointer/control-block facility,
+// reference-count introspection through ref_ptr, or bookkeeping allocation.
+// The object's own add_ref/release/recycling operations may have their own
+// costs and execution-context requirements.
+//
+// Wrap a freshly constructed object with adopt_ref.  To acquire or transfer a
+// reference to an existing object, copy/move an existing ref_ptr or use the
+// already-adopted raw-pointer constructor.  Further alignment with standard
+// smart-pointer interfaces must preserve this intrusive adoption contract.
 template <typename T> class ref_ptr final
 {
 public:
   using element_type = T;
 
+  // Default/null construction owns no reference.
   constexpr ref_ptr () noexcept : m_ptr (nullptr) {}
   constexpr ref_ptr (decltype (nullptr)) noexcept : m_ptr (nullptr) {}
 
@@ -68,9 +81,13 @@ public:
       }
   }
 
+  // Copying acquires an additional reference when the source is non-null.
   ref_ptr (const ref_ptr &r) noexcept : ref_ptr (r.m_ptr) {}
 
   // Implicit upcast via copy construction.
+  // Convertible class pointers require a virtual destination destructor,
+  // except for the same object type with const added.  This preserves the
+  // correct destruction behavior when the final reference has the base type.
   template <typename U>
     requires ktl::is_convertible_v<U *, T *>
   ref_ptr (const ref_ptr<U> &r) noexcept : ref_ptr (r.m_ptr)
@@ -84,6 +101,8 @@ public:
                    "destructor, or T == const U");
   }
 
+  // Acquire the new reference before releasing the old one, including when
+  // both sides name the same object.
   ref_ptr &
   operator= (const ref_ptr &r)
   {
@@ -101,6 +120,7 @@ public:
     return *this;
   }
 
+  // Moving transfers one reference and leaves the source null.
   ref_ptr (ref_ptr &&r) noexcept : m_ptr (r.m_ptr) { r.m_ptr = nullptr; }
 
   // Implicit upcast via move construction.
@@ -120,6 +140,7 @@ public:
     r.m_ptr = nullptr;
   }
 
+  // Move assignment also releases the destination's previous reference.
   ref_ptr &
   operator= (ref_ptr &&r)
   {
@@ -138,10 +159,20 @@ public:
     base.m_ptr = nullptr;
   }
 
+  // Explicit downcast through a by-value ref_ptr.  For example:
+  //
+  //   kbl::ref_ptr<my_base> base = make_base ();
+  //   auto copied = kbl::ref_ptr<my_derived>::downcast (base);
+  //   auto moved = kbl::ref_ptr<my_derived>::downcast (ktl::move (base));
+  //
+  // The first form keeps base's reference; the second consumes it.  The
+  // caller must know that the object has the requested derived type; this
+  // static cast does not perform RTTI or runtime type validation.
   template <typename BaseRefPtr>
   [[nodiscard]] static ref_ptr
   downcast (BaseRefPtr base)
   {
+    // Restrict the argument to an actual ref_ptr specialization.
     static_assert (
         ktl::is_same_v<BaseRefPtr, ref_ptr<typename BaseRefPtr::element_type>>,
         "BaseRefPtr must be a kbl::ref_ptr<T>");
@@ -203,6 +234,8 @@ public:
     return m_ptr != nullptr;
   }
 
+  // Null and same-type pointer comparisons compare object identity.  C++23
+  // supplies != and reversed == expressions from these operator== overloads.
   [[nodiscard]] bool
   operator== (decltype (nullptr)) const noexcept
   {
@@ -266,6 +299,16 @@ swap (ref_ptr<T> &lhs, ref_ptr<T> &rhs) noexcept
 
 // Constructs a ref_ptr from a freshly created object that has not been adopted
 // yet.
+// For example, with the caller's allocation routine returning an unadopted
+// object or null:
+//
+//   kbl::ref_ptr<happy> h = kbl::adopt_ref (allocate_happy ());
+//   if (!h)
+//     {
+//       // Handle allocation failure.
+//       return;
+//     }
+//   h->do_stuff ();
 template <typename T>
 [[nodiscard]] inline ref_ptr<T>
 adopt_ref (T *ptr)
@@ -276,6 +319,9 @@ adopt_ref (T *ptr)
 // Export a pointer from a ref_ptr to a raw pointer without modifying its
 // reference count.  Caller is responsible for balancing via
 // import_from_raw_ptr().
+// This clears the ref_ptr and transfers responsibility for its existing
+// reference to the caller.  It is useful when storing the pointer through an
+// interface that cannot represent the C++ owning type, such as a C interface.
 template <typename T>
 [[nodiscard]] inline T *
 export_to_raw_ptr (ref_ptr<T> *ptr)
@@ -295,6 +341,9 @@ import_from_raw_ptr (T *ptr)
 namespace detail
 {
 
+// Reconstruct an already-owned reference without add_ref or adopt.  Internal
+// container/pointer transfers must account for that ownership before using
+// this helper; it does not create a fresh reference from a borrowed pointer.
 template <typename T>
 [[nodiscard]] inline ref_ptr<T>
 make_ref_ptr_no_adopt (T *ptr)
@@ -302,6 +351,8 @@ make_ref_ptr_no_adopt (T *ptr)
   return ref_ptr<T> (ptr, ref_ptr<T>::no_adopt_tag::NO_ADOPT);
 }
 
+// Detach the owned reference and clear its wrapper without decrementing the
+// reference count.  The receiving code must later reclaim or release it.
 template <typename T>
 [[nodiscard]] inline T *
 leak_to_raw_ptr (ref_ptr<T> *ptr)
@@ -312,6 +363,8 @@ leak_to_raw_ptr (ref_ptr<T> *ptr)
 }
 
 // Wrapper class that can be friended by T when T's constructor is private.
+// Friend this concrete helper specialization to permit make_ref_counted;
+// friendship cannot be granted to a function-template partial specialization.
 template <typename T> class make_ref_counted_helper final
 {
 public:
@@ -325,6 +378,10 @@ public:
 
 } // namespace detail
 
+// Allocate/construct T and adopt its initial reference.  Unlike adopt_ref,
+// this convenience factory uses the allocation facility selected by new T.
+// A caller providing storage through a kernel allocator can construct T there
+// and use adopt_ref directly instead of instantiating this factory.
 template <typename T, typename... Args>
 [[nodiscard]] inline ref_ptr<T>
 make_ref_counted (Args &&...args)

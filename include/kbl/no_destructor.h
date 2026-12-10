@@ -35,15 +35,15 @@ namespace kbl
 // The no_destructor<> class wraps another object type, preventing its
 // destructor from running.
 //
-// The typical use-case of this is to allow static variables to be defined while
-// avoiding their destructors from being called at program exit:
+// The typical use case is defining static variables while preventing their
+// destructors from being called at program exit:
 //
-//   Object &
+//   object_type &
 //   my_function ()
 //   {
-//     // Allocate Object lazily on first access, in a thread-safe manner
-//     // (since C++11).
-//     static kbl::no_destructor<Object> object (args);
+//     // Construct object_type lazily in static storage on first access.
+//     // Lume callers must serialize first use, as described below.
+//     static kbl::no_destructor<object_type> object (args);
 //
 //     // Use the allocated object.
 //     object->foo = 1;
@@ -54,8 +54,15 @@ namespace kbl
 //     return *object;
 //   }
 //
-// Without the kbl::no_destructor<> above, the destructor of Object will be
-// called at an unclear time at program termination.
+// Ordinary C++ has synchronized function-local static initialization since
+// C++11.  Lume builds with -fno-threadsafe-statics, so this example instead
+// requires caller-provided serialization of first access.  no_destructor does
+// not provide synchronization or remove T's construction side effects.
+// For globals requiring explicit bootstrap construction, use kbl::lazy_init
+// rather than introducing an automatic global dynamic initializer.
+//
+// Without kbl::no_destructor<>, object_type's destructor would be called at an
+// unclear time at program termination.
 //
 // In contrast, using kbl::no_destructor results in the object surviving until
 // program exit, avoiding potential ordering issues during program shutdown and

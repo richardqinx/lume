@@ -71,7 +71,7 @@ public:
 
   // Creates a string buffer containing exactly one character and a null
   // terminator.  This constructor is constinit in practice so that it can be
-  // used to initialize a path element without generating a dynamic initializer.
+  // used for a path element without generating a dynamic initializer.
   constexpr explicit string_buffer (char c) : m_length (1), m_data{ c, '\0' }
   {
     static_assert (N >= 1);
@@ -112,7 +112,7 @@ public:
     return m_length;
   }
 
-  // Returns the length of the string, excluding its null terminator.
+  // Returns true when the string contains no characters before its terminator.
   bool
   empty () const
   {
@@ -187,6 +187,8 @@ public:
 
   // Clears existing data from the buffer and sets the buffer to the new value,
   // plus a null terminator.
+  // The view's length must not exceed N; exactly N characters still leave
+  // space for the separate trailing terminator.
   void
   set (ktl::string_view data)
   {
@@ -200,7 +202,7 @@ public:
   // If the current length is less than |count|, additional characters are
   // appended with the value |ch|.
   // If the current length is greater than |count|, the string is truncated.
-  // |length| must be less than or equal to |N|.
+  // |count| must be less than or equal to |N|.
   void
   resize (size_t count, char ch = '\0')
   {
@@ -214,6 +216,7 @@ public:
   }
 
   // Remove the first |count| characters from the string buffer.
+  // count must not exceed the current length, rather than merely capacity.
   void
   remove_prefix (size_t count)
   {
@@ -279,6 +282,7 @@ public:
   }
 
   // Appends |vprintf()|-like input using a |va_list|.
+  // The result is truncated if the appended content does not fit completely.
   string_buffer &
   append_vprintf (const char *format, va_list ap)
   {

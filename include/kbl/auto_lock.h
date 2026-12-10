@@ -52,6 +52,8 @@ public:
       }
   }
 
+  // A guard has one acquisition/release responsibility: no default
+  // construction, copying, assignment, or movement is provided.
   auto_lock (const auto_lock &) = delete;
   auto_lock &operator= (const auto_lock &) = delete;
   auto_lock (auto_lock &&) = delete;
@@ -77,6 +79,7 @@ public:
   {
   }
 
+  // Keep the same noncopyable/nonmovable interface as the acquiring guard.
   auto_lock (const auto_lock &) = delete;
   auto_lock &operator= (const auto_lock &) = delete;
   auto_lock (auto_lock &&) = delete;

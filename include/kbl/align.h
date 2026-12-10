@@ -29,9 +29,13 @@ namespace kbl
 {
 
 // The alignment argument must be non-zero.
+// Return the least multiple of alignment at or above val.  Unsigned operands
+// select a result type at least as wide as either operand.  Unlike the
+// bit-mask-only kernel macros, non-power-of-two alignments use division.
+// The intermediate addition must fit when a non-wrapping result is required.
 template <typename T, typename U,
           typename R = ktl::conditional_t<sizeof (T) >= sizeof (U), T, U>>
-requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
+  requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
 [[nodiscard]] constexpr R
 round_up (T val, U alignment) noexcept
 {
@@ -48,9 +52,10 @@ round_up (T val, U alignment) noexcept
   return static_cast<R> (((v + (a - 1)) / a) * a);
 }
 
+// Return the greatest multiple of nonzero alignment at or below val.
 template <typename T, typename U,
           typename R = ktl::conditional_t<sizeof (T) >= sizeof (U), T, U>>
-requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
+  requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
 [[nodiscard]] constexpr R
 round_down (T val, U alignment) noexcept
 {
@@ -67,9 +72,10 @@ round_down (T val, U alignment) noexcept
   return static_cast<R> ((v / a) * a);
 }
 
+// Test divisibility by a nonzero alignment, using a mask for powers of two.
 template <typename T, typename U,
           typename R = ktl::conditional_t<sizeof (T) >= sizeof (U), T, U>>
-requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
+  requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
 [[nodiscard]] constexpr bool
 is_aligned (T val, U alignment) noexcept
 {
@@ -82,9 +88,10 @@ is_aligned (T val, U alignment) noexcept
   return (v % a) == 0;
 }
 
+// Alignment aliases with the same preconditions as round_up/round_down.
 template <typename T, typename U,
           typename R = ktl::conditional_t<sizeof (T) >= sizeof (U), T, U>>
-requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
+  requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
 [[nodiscard]] constexpr R
 align_up (T val, U alignment) noexcept
 {
@@ -93,16 +100,18 @@ align_up (T val, U alignment) noexcept
 
 template <typename T, typename U,
           typename R = ktl::conditional_t<sizeof (T) >= sizeof (U), T, U>>
-requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
+  requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
 [[nodiscard]] constexpr R
 align_down (T val, U alignment) noexcept
 {
   return round_down (val, alignment);
 }
 
+// Divide by a nonzero divisor, rounding a positive remainder upward.  The
+// numerator's intermediate addition must fit for a non-wrapping result.
 template <typename T, typename U,
           typename R = ktl::conditional_t<sizeof (T) >= sizeof (U), T, U>>
-requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
+  requires (ktl::is_unsigned_v<T> && ktl::is_unsigned_v<U>)
 [[nodiscard]] constexpr R
 div_round_up (T dividend, U divisor) noexcept
 {

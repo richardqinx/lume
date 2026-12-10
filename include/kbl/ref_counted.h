@@ -29,6 +29,26 @@
 namespace kbl
 {
 
+// Base class for an intrusively reference-counted object.  For example:
+//
+//   class handle : public kbl::ref_counted<handle>
+//   {
+//     // Handle data and operations go here.
+//   };
+//
+// Adopt a newly constructed object, normally through kbl::adopt_ref, before
+// manipulating its reference count.  Adoption establishes the initial owned
+// reference with count 1.  Before adoption, the current implementation stores
+// PRE_ADOPT_SENTINEL rather than an ordinary positive reference count.
+// add_ref acquires another reference; release returns true when the count
+// reaches zero and the caller must destroy or recycle the object.
+//
+// T makes each derived object's mix-in base a distinct type.  Without this
+// parameter, unrelated object types could implicitly upcast to one common
+// ref_counted base despite its non-virtual destructor.  The internal base
+// cannot be used that way: its constructor and destructor are protected.
+// EnableAdoptionValidator controls misuse diagnostics independently of the
+// always-atomic reference-count operations.
 template <typename T,
           bool EnableAdoptionValidator = LX_DEBUG_ASSERT_IMPLEMENTED>
 class ref_counted : private detail::ref_counted_base<EnableAdoptionValidator>
@@ -37,6 +57,8 @@ public:
   constexpr ref_counted () noexcept = default;
   ~ref_counted () = default;
 
+  // Reference-counted objects cannot copy, assign, or move their ownership
+  // counter; copy or move the ref_ptr that owns a reference instead.
   ref_counted (const ref_counted &) = delete;
   ref_counted &operator= (const ref_counted &) = delete;
   ref_counted (ref_counted &&) = delete;

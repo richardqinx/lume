@@ -41,7 +41,8 @@ namespace kbl
 {
 
 // Concept for callbacks passed to spsc_buffer::read () to copy data out.
-// Signature: lx_status_t fn (uint32_t dst_offset, ktl::span<const ktl::byte> src)
+// Signature:
+//   lx_status_t fn (uint32_t offset, ktl::span<const ktl::byte> src)
 template <typename F>
 concept copy_out_function
     = requires (F func, uint32_t offset, ktl::span<const ktl::byte> src) {
@@ -61,11 +62,14 @@ concept spsc_allocator
 // Lock-free, transactional single-producer, single-consumer ring buffer.
 //
 // Callers must guarantee at most one concurrent reader and one concurrent
-// writer.  Writes use a two-step reserve () / write () / commit () transaction
+// writer.  Writes use a reserve () / write () / commit () transaction
 // so records can be serialized in place without an intermediate buffer and
 // become visible to the reader atomically on commit ().
 //
 // Backing storage size must be a power of two <= 2^31 bytes.
+// There is no internal serialization of multiple readers or multiple writers.
+// init must succeed before read/reserve; the supplied allocator owns backing
+// storage until buffer destruction, which must exclude all active operations.
 template <typename Allocator, typename... Args>
   requires spsc_allocator<Allocator, Args...>
 class spsc_buffer
@@ -80,12 +84,15 @@ public:
       }
   }
 
+  // A buffer is initialized once and cannot be copied or moved afterward.
   spsc_buffer (const spsc_buffer &) = delete;
   spsc_buffer &operator= (const spsc_buffer &) = delete;
   spsc_buffer (spsc_buffer &&) = delete;
   spsc_buffer &operator= (spsc_buffer &&) = delete;
 
-  // Allocates and binds backing storage of `size` bytes (power of two <= 2^31).
+  // Allocate/bind size bytes of backing storage, a power of two <= 2^31.
+  // Reject invalid sizes with LX_ERR_INVALID_ARGS, repeated initialization
+  // with LX_ERR_BAD_STATE, and allocation failure with LX_ERR_NO_MEMORY.
   lx_status_t
   init (uint32_t size, Args... args)
   {
@@ -108,6 +115,7 @@ public:
     return LX_OK;
   }
 
+  // Convenience view of the two logical positions packed into one atomic.
   struct ring_pointers
   {
     uint32_t read;
@@ -117,21 +125,29 @@ public:
   // In-place write transaction returned by reserve ().  Writers must fill the
   // entire reserved byte count via write () and call commit () before
   // destruction.
+  // The reservation's fixed size lets writers serialize directly into the
+  // ring rather than an intermediate buffer.  Overrunning it is a programming
+  // error; writing/committing after commit is also invalid.
   class reservation
   {
   public:
     ~reservation () noexcept { LX_DEBUG_ASSERT (m_committed); }
 
+    // No copy or move assignment: the reservation has immutable region/state
+    // members and exactly one owner responsible for committing it.
     reservation (const reservation &) = delete;
     reservation &operator= (const reservation &) = delete;
     reservation &operator= (reservation &&) = delete;
 
+    // Move construction transfers that responsibility and disarms the source.
     reservation (reservation &&other) noexcept
         : m_spsc (other.m_spsc), m_initial_pointers (other.m_initial_pointers),
           m_region1 (other.m_region1), m_region2 (other.m_region2),
           m_write_offset (other.m_write_offset),
           m_committed (other.m_committed)
     {
+      // Treat the source as committed: further writes/commits are invalid,
+      // and its destructor has no outstanding transaction to diagnose.
       other.m_committed = true;
     }
 
@@ -144,6 +160,7 @@ public:
       size_t bytes_to_copy = data.size ();
       size_t region1_copy_amount = 0;
 
+      // Fill the portion before the ring break first.
       if (m_write_offset < m_region1.size ())
         {
           const size_t space_left_in_region1
@@ -157,11 +174,14 @@ public:
           bytes_to_copy -= region1_copy_amount;
         }
 
+      // No second-region access is needed if region1 took the entire write.
       if (bytes_to_copy == 0)
         {
           return;
         }
 
+      // Any remainder belongs after the wrap.  Insufficient space means the
+      // caller attempted to write beyond the reserved byte count.
       LX_DEBUG_ASSERT (m_write_offset >= m_region1.size ());
       const size_t region2_offset = m_write_offset - m_region1.size ();
       LX_ASSERT (m_region2.size () >= region2_offset);
@@ -172,6 +192,8 @@ public:
     }
 
     // Publishes the written bytes to the reader via store-release.
+    // Every reserved byte must be written first: otherwise a reader could
+    // observe stale contents in unwritten bytes.  Commit is permitted once.
     void
     commit () noexcept
     {
@@ -185,6 +207,8 @@ public:
     }
 
   private:
+    // Only the buffer may construct reservations, with a nonempty first
+    // region and a total length no greater than the backing storage limit.
     friend class spsc_buffer;
 
     reservation (spsc_buffer *spsc, ring_pointers initial_pointers,
@@ -206,6 +230,9 @@ public:
 
   // Reserves `size` bytes (> 0) in the ring buffer.  Data written to the
   // returned reservation stays invisible to the reader until commit ().
+  // Zero size fails with LX_ERR_INVALID_ARGS.  Requests exceeding capacity
+  // or currently free space fail with LX_ERR_NO_SPACE.  Only one producer
+  // transaction may be outstanding at a time.
   lx::result<reservation>
   reserve (uint32_t size) noexcept
   {
@@ -239,6 +266,13 @@ public:
   // Copies up to `len` available bytes out through `copy_fn`.
   // If `copy_fn` returns an error, the read pointer is NOT advanced and the
   // bytes remain unread for subsequent calls.
+  // copy_fn receives a destination offset and a source span.  It can be called
+  // twice across a ring break.  The success result is the byte count copied;
+  // a callback error is propagated without advancing the ring's read position.
+  //
+  // A callback may already have modified part of its destination before an
+  // error.  Those side effects are not rolled back, even though all bytes of
+  // this read remain available for a subsequent attempt.
   template <copy_out_function CopyFunc>
   lx::result<uint32_t>
   read (CopyFunc copy_fn, uint32_t len)
@@ -253,6 +287,7 @@ public:
       }
     const uint32_t amount_to_copy = ktl::min (available_data, len);
 
+    // Copy bytes before the ring break, then the wrapped part if needed.
     const uint32_t read_offset = pointer_to_offset (initial_state.read);
     const uint32_t ring_break_distance
         = static_cast<uint32_t> (m_storage.size ()) - read_offset;
@@ -276,12 +311,17 @@ public:
           }
       }
 
+    // Publish consumption only after the copy completes, or the producer
+    // could reuse and overwrite bytes still being read by this consumer.
     advance_read_pointer (initial_state, amount_to_copy);
     return lx::ok (amount_to_copy);
   }
 
   // Empties all currently committed bytes (must not run concurrently with
   // read ()).
+  // A concurrent writer makes the extent nondeterministic: a drain may consume
+  // everything committed, or stop before an in-progress write later commits.
+  // Deterministic emptying requires synchronization with both sides.
   void
   drain () noexcept
   {
@@ -301,8 +341,11 @@ public:
   }
 
 private:
+  // A power-of-two capacity fitting below 2^32 can be at most 2^31 bytes.
+  // Both requirements keep wrapped logical positions convertible to offsets.
   static constexpr uint32_t MAX_STORAGE_SIZE = 1U << 31;
 
+  // pointer % capacity as a mask, since capacity is a power of two.
   [[nodiscard]] uint32_t
   pointer_to_offset (uint32_t pointer) const noexcept
   {
@@ -324,6 +367,8 @@ private:
     return (static_cast<uint64_t> (pointers.read) << 32) | pointers.write;
   }
 
+  // Unsigned subtraction remains valid when the write position wraps at
+  // UINT32_MAX; the producer/consumer distance never exceeds capacity.
   static constexpr uint32_t
   available_data (const ring_pointers &pointers) noexcept
   {
@@ -337,6 +382,8 @@ private:
            - available_data (pointers);
   }
 
+  // Acquire a snapshot paired with the other side's release update.  Observing
+  // an updated position also makes preceding data writes/reads visible here.
   [[nodiscard]] ring_pointers
   load_pointers () const noexcept
   {
@@ -344,6 +391,10 @@ private:
         m_combined_pointers.load (ktl::memory_order_acquire));
   }
 
+  // Update one half of the combined atomic without losing a concurrent update
+  // to the other half.  Failed CAS attempts preserve the observed write half;
+  // a changed read half instead diagnoses multiple concurrent consumers.
+  // The release publishes completed reads before the producer reuses storage.
   void
   advance_read_pointer (const ring_pointers &initial, uint32_t delta) noexcept
   {
@@ -368,6 +419,8 @@ private:
       }
   }
 
+  // Symmetric producer update: preserve concurrent consumer progress, diagnose
+  // another producer, and release-publish all data before readers observe it.
   void
   advance_write_pointer (const ring_pointers &initial, uint32_t delta) noexcept
   {
@@ -392,7 +445,11 @@ private:
       }
   }
 
+  // Logical read/write positions occupy the upper/lower 32-bit halves.  They
+  // increase modulo 2^32, independently of the physical ring wrap, and remain
+  // at most capacity bytes apart.  A single atomic preserves a coherent pair.
   ktl::atomic<uint64_t> m_combined_pointers{ 0 };
+  // Allocator-owned power-of-two storage; init establishes its lifetime.
   ktl::span<ktl::byte> m_storage;
 };
 

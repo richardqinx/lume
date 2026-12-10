@@ -27,9 +27,9 @@ namespace kbl
 {
 
 // conditional_select_nospec_*() returns one of its two integral arguments
-// based on whether its |predicate| argument is true or false, like a ternary
-// expression.  It uses branchless sequences on every architecture and is
-// immune to speculative execution information leak bugs such as Spectre V1.
+// based on a comparison of |x| and |y|, like a ternary expression.  Branchless
+// sequences on each supported architecture enforce that selection even in
+// wrong-path execution, mitigating Spectre V1 conditional-selection bypass.
 //
 // Use:
 // conditional_select_nospec_eq() returns |a| if |x| == |y|, |b| otherwise.
@@ -37,30 +37,34 @@ namespace kbl
 // It does so even in wrong-path speculative executions.
 //
 // Example (susceptible to bounds check bypass / Spectre V1):
-// 1: Thing *lookup4 (size_t index, uint64_t stamp) {
+// 1: thing *lookup4 (size_t index, uint64_t stamp) {
 // 2:   size_t safe_index = index & 0xff;
-// 4:   Thing *const thing = &table_[safe_index];
-// 5:   return (thing->stamp == stamp) ? thing : nullptr;
+// 4:   thing *const entry = &table[safe_index];
+// 5:   return (entry->stamp == stamp) ? entry : nullptr;
 // 6: }
 //
-// Hostile code can cause the ternary expression at line 5 to return |thing|
-// even if thing->stamp != stamp in wrong-path speculative execution.  If
-// dependent code uses values derived from |thing| to look up values in other
+// Hostile code can cause the ternary expression at line 5 to return |entry|
+// even if entry->stamp != stamp in wrong-path speculative execution.  If
+// dependent code uses values derived from |entry| to look up values in other
 // data structures, the lookup cache side effects may be observable and allow
 // hostile code to infer values in a structure that it should not have had
 // access to.
 //
 // Converted:
-// 1: Thing *lookup4 (size_t index, uint64_t stamp) {
+// 1: thing *lookup4 (size_t index, uint64_t stamp) {
 // 2:   size_t safe_index = index & 0xff;
-// 3:   Thing *const thing = &table_[safe_index];
-// 4:   return kbl::conditional_select_nospec_eq (thing->stamp, stamp, thing, 0);
+// 3:   thing *const entry = &table[safe_index];
+// 4:   size_t selected = kbl::conditional_select_nospec_eq (
+//        entry->stamp, stamp, reinterpret_cast<size_t> (entry), 0);
+//      return reinterpret_cast<thing *> (selected);
 // 5: }
 //
 // To avoid Spectre V1-style attacks, a caller must also avoid branching on
-// the return value of conditional_select_nospec(); it may do so by using a
+// the return value of conditional_select_nospec_eq/lt; it may do so by using a
 // safe object for |b|; it may also be able to use nullptr if AARCH64 PAN /
 // x86-64 SMAP are available.
+// The API selects size_t values, so pointer selections require the explicit
+// integer/pointer conversions shown above on the supported 64-bit targets.
 #if defined(__aarch64__)
 // (x == y) ? a : b
 inline size_t

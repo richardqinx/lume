@@ -324,6 +324,7 @@ irq_register_controller (irq_controller *ctrl) noexcept
       desc->mode = irq_mode::THREADED;
       desc->consecutive_unhandled = 0;
       desc->stats = {};
+      desc->affinity = cpu_set::single (0);
       desc->store_state (irq_state_bits::DISABLED);
       desc->thread_alive.store (false, ktl::memory_order_release);
       desc->ctrl_lock.release_keep_irqs_disabled ();
@@ -413,6 +414,58 @@ irq_shutdown_controllers_percpu () noexcept
     }
 }
 
+lx_status_t
+irq_suspend_controllers_percpu () noexcept
+{
+  ktl::array<irq_controller *, MAX_IRQ_CONTROLLERS> snapshot{};
+  size_t count = 0;
+  {
+    irq_spin_lock_guard guard (&g_ctrl_registry_lock);
+    for (size_t i = 0; i < MAX_IRQ_CONTROLLERS; ++i)
+      {
+        if (g_controllers[i] != nullptr)
+          {
+            snapshot[count++] = g_controllers[i];
+          }
+      }
+  }
+  for (size_t i = 0; i < count; ++i)
+    {
+      const lx_status_t st = snapshot[i]->suspend_cpu ();
+      if (st != LX_OK)
+        {
+          return st;
+        }
+    }
+  return LX_OK;
+}
+
+lx_status_t
+irq_resume_controllers_percpu () noexcept
+{
+  ktl::array<irq_controller *, MAX_IRQ_CONTROLLERS> snapshot{};
+  size_t count = 0;
+  {
+    irq_spin_lock_guard guard (&g_ctrl_registry_lock);
+    for (size_t i = 0; i < MAX_IRQ_CONTROLLERS; ++i)
+      {
+        if (g_controllers[i] != nullptr)
+          {
+            snapshot[count++] = g_controllers[i];
+          }
+      }
+  }
+  for (size_t i = 0; i < count; ++i)
+    {
+      const lx_status_t st = snapshot[i]->resume_cpu ();
+      if (st != LX_OK)
+        {
+          return st;
+        }
+    }
+  return LX_OK;
+}
+
 // ---- Descriptor configuration, registration, and synchronization ----
 
 irq_desc *
@@ -467,7 +520,12 @@ irq_set_affinity (uint32_t irq, const cpu_set &targets) noexcept
     {
       return LX_ERR_NOT_FOUND;
     }
-  return desc->controller->set_affinity (desc->hwirq, targets);
+  const lx_status_t st = desc->controller->set_affinity (desc->hwirq, targets);
+  if (st == LX_OK)
+    {
+      desc->affinity = targets;
+    }
+  return st;
 }
 
 lx_status_t
@@ -717,6 +775,121 @@ irq_enable (uint32_t irq) noexcept
       desc->set_state_bits (irq_state_bits::DISABLED);
     }
   return st;
+}
+
+lx_status_t
+irq_migrate_off_cpu (cpu_id_t offline_cpu) noexcept
+{
+  LX_DEBUG_ASSERT (can_sleep ());
+  if (offline_cpu >= MAX_CPUS)
+    {
+      return LX_ERR_INVALID_ARGS;
+    }
+
+  cpu_set remaining = cpu_online_snapshot (ktl::memory_order_acquire);
+  remaining.clear (offline_cpu);
+  const auto fallback = remaining.find_first ();
+  if (!fallback.has_value ())
+    {
+      return LX_ERR_BAD_STATE;
+    }
+
+  lx_status_t first_err = LX_OK;
+  for (uint32_t irq = 0; irq < MAX_IRQS; ++irq)
+    {
+      irq_desc *desc = &g_irq_descs[irq];
+      irq_spin_lock_guard guard (&desc->ctrl_lock);
+      if (desc->controller == nullptr || !desc->affinity.test (offline_cpu))
+        {
+          continue;
+        }
+
+      cpu_set next = desc->affinity;
+      next.clear (offline_cpu);
+      if (next.empty ())
+        {
+          next.set (*fallback);
+        }
+
+      const lx_status_t st
+          = desc->controller->set_affinity (desc->hwirq, next);
+      if (st == LX_OK)
+        {
+          desc->affinity = next;
+        }
+      else if (st != LX_ERR_NOT_SUPPORTED && first_err == LX_OK)
+        {
+          first_err = st;
+        }
+    }
+
+  return first_err;
+}
+
+bool
+irq_msi_is_supported () noexcept
+{
+  irq_spin_lock_guard guard (&g_ctrl_registry_lock);
+  for (size_t i = 0; i < MAX_IRQ_CONTROLLERS; ++i)
+    {
+      if (g_controllers[i] != nullptr && g_controllers[i]->msi_is_supported ())
+        {
+          return true;
+        }
+    }
+  return false;
+}
+
+lx::result<irq_msi_block>
+irq_msi_alloc_block (uint32_t count, bool is_msix) noexcept
+{
+  irq_controller *msi_ctrl = nullptr;
+  {
+    irq_spin_lock_guard guard (&g_ctrl_registry_lock);
+    for (size_t i = 0; i < MAX_IRQ_CONTROLLERS; ++i)
+      {
+        if (g_controllers[i] != nullptr
+            && g_controllers[i]->msi_is_supported ())
+          {
+            msi_ctrl = g_controllers[i];
+            break;
+          }
+      }
+  }
+  if (msi_ctrl == nullptr)
+    {
+      return lx::error (LX_ERR_NOT_SUPPORTED);
+    }
+  return msi_ctrl->msi_alloc_block (count, is_msix);
+}
+
+void
+irq_msi_free_block (irq_msi_block *block) noexcept
+{
+  LX_ASSERT (block != nullptr);
+  if (!block->allocated)
+    {
+      return;
+    }
+  irq_controller *ctrl = irq_lookup_controller (block->base_irq);
+  LX_ASSERT (ctrl != nullptr);
+  ctrl->msi_free_block (block);
+}
+
+lx_status_t
+irq_msi_mask_unmask (const irq_msi_block *block, uint32_t msi_id,
+                     bool mask) noexcept
+{
+  if (block == nullptr || !block->allocated || msi_id >= block->num_irqs)
+    {
+      return LX_ERR_INVALID_ARGS;
+    }
+  irq_controller *ctrl = irq_lookup_controller (block->base_irq);
+  if (ctrl == nullptr)
+    {
+      return LX_ERR_NOT_FOUND;
+    }
+  return ctrl->msi_mask_unmask (block, msi_id, mask);
 }
 
 // ---- Hard-IRQ top-half dispatch ----

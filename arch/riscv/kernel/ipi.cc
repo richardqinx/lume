@@ -17,8 +17,10 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
-// RISC-V64 SBI-backed cross-CPU IPI delivery (supports arbitrary hart_id >= 64).
+// RISC-V64 cross-CPU IPI delivery: direct AIA IMSIC MMIO fast path when
+// active, falling back to SBI v0.2 sbi_send_ipi (supporting hart_id >= 64).
 
+#include <arch/aia.h>
 #include <arch/sbi.h>
 #include <arch/trap.h>
 #include <ktl/array.h>
@@ -70,11 +72,18 @@ arch_send_ipi (const cpu_set &targets, ipi_reason reason) noexcept
                                                  ktl::memory_order_release);
         });
 
-  // Full barrier guarantees ipi_pending stores are visible before SBI SSWI.
+  // Full barrier guarantees ipi_pending stores are visible before signaling.
   ktl::atomic_thread_fence (ktl::memory_order_seq_cst);
 
-  // Batch target harts into sliding 64-bit hart_mask_base windows so systems
-  // with sparse or >64 hart IDs work without truncation.
+  // Fast path: direct AIA IMSIC MMIO write (avoids M-mode SBI ecall).
+  if (imsic_is_active ())
+    {
+      targets.for_each ([] (cpu_id_t cid) noexcept
+                          { imsic_send_ipi_cpu (cid); });
+      return;
+    }
+
+  // Fallback: batch target harts into sliding 64-bit SBI hart_mask_base windows.
   cpu_set remaining = targets;
   while (!remaining.empty ())
     {

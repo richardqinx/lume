@@ -44,6 +44,15 @@ void lapic_shutdown_cpu () noexcept;
 // Sends End-Of-Interrupt to the calling CPU's Local APIC.
 void lapic_eoi () noexcept;
 
+// Remaps the legacy dual 8259A PICs out of exception vectors 0..31 and masks
+// all 16 legacy IRQ lines so only APIC/IOAPIC/MSI interrupts are delivered.
+void x86_pic8259_disable () noexcept;
+
+// Registers the Local APIC MSI/MSI-X controller domain covering
+// [base_global_irq, base_global_irq + max_irqs).
+[[nodiscard]] lx_status_t lapic_msi_init (uint32_t base_global_irq,
+                                          uint32_t max_irqs) noexcept;
+
 // Registers an IOAPIC unit discovered via ACPI MADT (covering GSI range
 // [gsi_base, gsi_base + max_redir)) as an irq_controller.
 [[nodiscard]] lx_status_t ioapic_register (uintptr_t mmio_vaddr,

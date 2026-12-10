@@ -72,10 +72,23 @@ public:
                             const cpu_set &targets) noexcept override;
   void init_cpu () noexcept override;
   void shutdown_cpu () noexcept override;
+  lx_status_t suspend_cpu () noexcept override;
+  lx_status_t resume_cpu () noexcept override;
+
+  [[nodiscard]] bool msi_is_supported () const noexcept override;
+  [[nodiscard]] lx::result<irq_msi_block>
+  msi_alloc_block (uint32_t count, bool is_msix) noexcept override;
+  void msi_free_block (irq_msi_block *block) noexcept override;
+  lx_status_t msi_mask_unmask (const irq_msi_block *block, uint32_t msi_id,
+                               bool do_mask) noexcept override;
 
   ktl::array<host_pic_line, HOST_PIC_MAX_LINES> lines{};
   ktl::atomic<uint64_t> init_cpu_count{ 0 };
   ktl::atomic<uint64_t> shutdown_cpu_count{ 0 };
+  ktl::atomic<uint64_t> suspend_cpu_count{ 0 };
+  ktl::atomic<uint64_t> resume_cpu_count{ 0 };
+  ktl::atomic<bool> msi_enabled{ false };
+  ktl::array<bool, HOST_PIC_MAX_LINES> msi_used{};
 };
 
 // Initializes a host_pic covering [base_irq, base_irq + num_lines) and

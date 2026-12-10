@@ -866,6 +866,108 @@ test_error_rollback_and_reregister ()
   host_pic_teardown (&pic);
 }
 
+// =========================================================================
+// Suite 9: Hotplug IRQ migration, per-CPU suspend/resume, and MI MSI routing
+// =========================================================================
+void
+test_hotplug_migration_suspend_and_msi ()
+{
+  arch_set_cur_cpu (cpu_by_id (0));
+  host_enable_irqs ();
+
+  host_pic wired{};
+  host_pic msi{};
+  msi.msi_enabled.store (true, ktl::memory_order_release);
+
+  check (!irq_msi_is_supported (),
+         "no MSI support before MSI controller registered");
+  check (irq_msi_alloc_block (4, true).error_value () == LX_ERR_NOT_SUPPORTED,
+         "msi_alloc_block returns NOT_SUPPORTED with no MSI controller");
+
+  check (host_pic_init (&wired, "wired-pic", 0, 16) == LX_OK,
+         "register wired pic");
+  check (host_pic_init (&msi, "msi-pic", 32, 16) == LX_OK, "register msi pic");
+
+  // 9a. Per-CPU suspend/resume broadcast across all registered domains.
+  {
+    const arch_irq_state_t f = arch_irq_save ();
+    check (irq_suspend_controllers_percpu () == LX_OK,
+           "irq_suspend_controllers_percpu succeeds");
+    check (irq_resume_controllers_percpu () == LX_OK,
+           "irq_resume_controllers_percpu succeeds");
+    arch_irq_restore (f);
+    check (wired.suspend_cpu_count.load (ktl::memory_order_acquire) == 1,
+           "wired pic suspend_cpu invoked");
+    check (wired.resume_cpu_count.load (ktl::memory_order_acquire) == 1,
+           "wired pic resume_cpu invoked");
+    check (msi.suspend_cpu_count.load (ktl::memory_order_acquire) == 1,
+           "msi pic suspend_cpu invoked");
+    check (msi.resume_cpu_count.load (ktl::memory_order_acquire) == 1,
+           "msi pic resume_cpu invoked");
+  }
+
+  // 9b. MI MSI allocation, per-vector mask/unmask, and release.
+  {
+    check (irq_msi_is_supported (), "MSI supported after registering msi-pic");
+    auto res = irq_msi_alloc_block (4, true);
+    check (res.is_ok (), "irq_msi_alloc_block (4) succeeds");
+    irq_msi_block block = res.value ();
+    check (block.allocated && block.num_irqs == 4 && block.base_irq == 32
+               && block.is_msix,
+           "allocated MSI block fields match");
+    check (irq_msi_mask_unmask (&block, 2, false) == LX_OK,
+           "irq_msi_mask_unmask unmask succeeds");
+    check (!msi.lines[2].masked.load (ktl::memory_order_acquire),
+           "MSI line 2 unmasked");
+    check (irq_msi_mask_unmask (&block, 2, true) == LX_OK,
+           "irq_msi_mask_unmask mask succeeds");
+    check (msi.lines[2].masked.load (ktl::memory_order_acquire),
+           "MSI line 2 masked");
+    irq_msi_free_block (&block);
+    check (!block.allocated, "irq_msi_free_block clears allocated");
+  }
+
+  // 9c. CPU hotplug IRQ migration.
+  check (irq_migrate_off_cpu (static_cast<cpu_id_t> (MAX_CPUS))
+             == LX_ERR_INVALID_ARGS,
+         "irq_migrate_off_cpu rejects invalid cpu_id");
+
+  if constexpr (TEST_CPUS >= 2)
+    {
+      // Pin IRQ 1 solely to CPU 1, IRQ 2 to {0, 1}, and IRQ 3 solely to CPU 0.
+      check (irq_set_affinity (1, cpu_set::single (1)) == LX_OK,
+             "pin irq 1 to cpu 1");
+      cpu_set both{};
+      both.set (0);
+      both.set (1);
+      check (irq_set_affinity (2, both) == LX_OK, "pin irq 2 to {0, 1}");
+      check (irq_set_affinity (3, cpu_set::single (0)) == LX_OK,
+             "pin irq 3 to cpu 0");
+
+      check (irq_migrate_off_cpu (1) == LX_OK,
+             "irq_migrate_off_cpu (1) succeeds");
+
+      check (!wired.lines[1].affinity.test (1)
+                 && wired.lines[1].affinity.test (0),
+             "single-CPU irq 1 migrated off cpu 1 to online cpu 0");
+      check (!wired.lines[2].affinity.test (1)
+                 && wired.lines[2].affinity.test (0),
+             "multi-CPU irq 2 dropped cpu 1 and kept cpu 0");
+      check (wired.lines[3].affinity.test (0)
+                 && !wired.lines[3].affinity.test (1),
+             "irq 3 remained pinned to cpu 0");
+    }
+  else
+    {
+      // Single-CPU configuration: migrating off the only online CPU fails.
+      check (irq_migrate_off_cpu (0) == LX_ERR_BAD_STATE,
+             "irq_migrate_off_cpu rejects migrating off the last online CPU");
+    }
+
+  host_pic_teardown (&msi);
+  host_pic_teardown (&wired);
+}
+
 } // namespace
 
 // Strong overrides of weak hooks observed by Suite 1 and Suite 7.
@@ -899,6 +1001,7 @@ main ()
   test_disable_sync_and_direct_irq_storm ();
   test_ipi_timer_reprogram_and_dispatch ();
   test_error_rollback_and_reregister ();
+  test_hotplug_migration_suspend_and_msi ();
 
   printf ("test_irq (MAX_CPUS=%zu, TEST_CPUS=%zu): ALL PASS\n", MAX_CPUS,
           TEST_CPUS);

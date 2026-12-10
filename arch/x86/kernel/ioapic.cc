@@ -27,6 +27,7 @@
 #include <lib/hwreg/bitfields.h>
 #include <lib/hwreg/mmio.h>
 #include <lume/assert.h>
+#include <lume/cpu_local.h>
 #include <lume/irq_controller.h>
 #include <lume/spin_lock.h>
 #include <lume/thread_annotations.h>
@@ -125,6 +126,7 @@ public:
           m_dest_apic_id[pin] = bsp_apic;
           m_trigger[pin] = irq_trigger_mode::EDGE;
           m_polarity[pin] = irq_polarity::HIGH;
+          m_masked[pin] = true;
           write_rte_locked (pin, masked_rte);
         }
       m_active = true;
@@ -151,6 +153,7 @@ public:
     ioapic_rte_lo lo{};
     lo.set_reg_value (read_reg_locked (lo_reg)).set_masked (1);
     write_reg_locked (lo_reg, lo.reg_value ());
+    m_masked[pin] = true;
     return LX_OK;
   }
 
@@ -170,6 +173,7 @@ public:
     ioapic_rte_lo lo{};
     lo.set_reg_value (read_reg_locked (lo_reg)).set_masked (0);
     write_reg_locked (lo_reg, lo.reg_value ());
+    m_masked[pin] = false;
     return LX_OK;
   }
 
@@ -196,6 +200,7 @@ public:
       write_reg_locked (lo_reg, lo.reg_value ());
       old_vec = m_vectors[pin];
       m_vectors[pin] = 0;
+      m_masked[pin] = true;
     }
 
     if (old_vec != 0)
@@ -231,6 +236,7 @@ public:
 
     irq_spin_lock_guard guard (&m_lock);
     m_vectors[pin] = vec;
+    m_masked[pin] = false;
     const ioapic_rte rte = build_rte_locked (pin, false);
     write_rte_locked (pin, rte);
     return LX_OK;
@@ -281,6 +287,36 @@ public:
         lo.set_reg_value (read_reg_locked (lo_reg));
         const ioapic_rte rte = build_rte_locked (pin, lo.masked () != 0);
         write_rte_locked (pin, rte);
+      }
+    return LX_OK;
+  }
+
+  lx_status_t
+  resume_cpu () noexcept override
+  {
+    // IOAPIC is system-wide; restore all redirection table entries once on BSP
+    // resume after platform S3 sleep.
+    if (cur_cpu ()->cpu_id != 0)
+      {
+        return LX_OK;
+      }
+    irq_spin_lock_guard guard (&m_lock);
+    if (!m_active)
+      {
+        return LX_OK;
+      }
+    for (uint32_t pin = 0; pin < m_num_entries; ++pin)
+      {
+        if (m_vectors[pin] != 0)
+          {
+            write_rte_locked (pin, build_rte_locked (pin, m_masked[pin]));
+          }
+        else
+          {
+            ioapic_rte masked_rte{};
+            masked_rte.set_masked (1);
+            write_rte_locked (pin, masked_rte);
+          }
       }
     return LX_OK;
   }
@@ -347,6 +383,7 @@ private:
       m_trigger TA_GUARDED (m_lock){};
   ktl::array<irq_polarity, MAX_IOAPIC_ENTRIES>
       m_polarity TA_GUARDED (m_lock){};
+  ktl::array<bool, MAX_IOAPIC_ENTRIES> m_masked TA_GUARDED (m_lock){};
   bool m_active = false;
 };
 

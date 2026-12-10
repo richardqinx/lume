@@ -19,6 +19,7 @@
  */
 // x86-64 256-vector IDT assembly entry stubs and common trap frame save/exit.
 
+#include <arch/segments.h>
 #include <arch/trap.h>
 #include <lib/arch/asm.h>
 
@@ -85,10 +86,29 @@ X86_ISR_TABLE:
   swapgs
 
 .Lx86_from_kernel:
-  // Align stack to 16 bytes for System V ABI while keeping arch_trap_frame *
-  // in callee-saved %rbx and passing it in %rdi.
+  // Keep arch_trap_frame * in callee-saved %rbx and pass it in %rdi.
   movq %rsp, %rbx
   movq %rsp, %rdi
+
+  // Switch to the per-CPU independent IRQ stack for outermost asynchronous
+  // interrupts (vectors 32..254) when irq_depth == 0 and a stack is configured.
+  // Exceptions (< 32) stay on the thread/IST stack without touching %gs.
+  cmpq $32, X86_TF_VECTOR(%rbx)
+  jb .Lx86_use_current_stack
+  cmpq $255, X86_TF_VECTOR(%rbx)
+  je .Lx86_use_current_stack
+  cmpl $0, %gs:X86_CPU_IRQ_DEPTH
+  jne .Lx86_use_current_stack
+  movq %gs:X86_CPU_TSS, %rax
+  testq %rax, %rax
+  jz .Lx86_use_current_stack
+  movq X86_TSS_IRQ_STACK_TOP(%rax), %rcx
+  testq %rcx, %rcx
+  jz .Lx86_use_current_stack
+  movq %rcx, %rsp
+
+.Lx86_use_current_stack:
+  // Align stack to 16 bytes for System V ABI before entering C++.
   andq $-16, %rsp
   call x86_trap_dispatch
   movq %rbx, %rsp

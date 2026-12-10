@@ -304,6 +304,46 @@ public:
       }
   }
 
+  lx_status_t
+  suspend_cpu () noexcept override
+  {
+    shutdown_cpu ();
+    return LX_OK;
+  }
+
+  lx_status_t
+  resume_cpu () noexcept override
+  {
+    LX_ASSERT (arch_irqs_disabled ());
+    const cpu_id_t cid = cur_cpu ()->cpu_id;
+    LX_ASSERT (cid < MAX_CPUS && m_cpu_context_valid[cid]);
+    const uint32_t ctx = m_cpu_contexts[cid];
+
+    irq_spin_lock_guard guard (&m_lock);
+    hwreg::register_mmio mmio = plic_mmio ();
+    const uint32_t words = (m_num_irqs + 31u) / 32u;
+    for (uint32_t w = 0; w < words; ++w)
+      {
+        plic_enable_reg::get (ctx, w).from_value (0).write_to (&mmio);
+      }
+    for (uint32_t src = 1; src < m_num_irqs; ++src)
+      {
+        if (m_source_enabled[src] && m_source_affinity[src].test (cid))
+          {
+            plic_priority_reg::get (src)
+                .from_value (0)
+                .set_priority (PLIC_DEFAULT_PRIORITY)
+                .write_to (&mmio);
+            update_context_bit_locked (ctx, src, true);
+          }
+      }
+    plic_threshold_reg::get (ctx)
+        .from_value (0)
+        .set_threshold (PLIC_THRESHOLD_ALLOW_ALL)
+        .write_to (&mmio);
+    return LX_OK;
+  }
+
 private:
   [[nodiscard]] hwreg::register_mmio
   plic_mmio () const noexcept

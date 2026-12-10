@@ -46,6 +46,9 @@ static_assert (offsetof (arch_trap_frame, cs) == X86_TF_CS);
 static_assert (offsetof (arch_trap_frame, rflags) == X86_TF_RFLAGS);
 static_assert (offsetof (arch_trap_frame, rsp) == X86_TF_RSP);
 static_assert (offsetof (arch_trap_frame, ss) == X86_TF_SS);
+static_assert (offsetof (cpu_local, irq_depth) == X86_CPU_IRQ_DEPTH);
+static_assert (offsetof (cpu_local, arch) + offsetof (arch_cpu_state, tss)
+               == X86_CPU_TSS);
 
 namespace
 {
@@ -59,6 +62,11 @@ constinit irq_spin_lock g_vec_alloc_lock{};
 // Stores (global_irq + 1), or 0 (VEC_UNBOUND) so zero-initialized .bss is safe.
 constinit ktl::array<ktl::atomic<uint32_t>, 256> g_vec_to_irq_plus1{};
 constinit ktl::array<bool, 256> g_vec_used{};
+
+constinit irq_spin_lock g_nmi_reg_lock{};
+constinit ktl::array<ktl::atomic<x86_nmi_handler_t>, MAX_X86_NMI_HANDLERS>
+    g_nmi_handlers{};
+static_assert (ktl::atomic<x86_nmi_handler_t>::is_always_lock_free);
 
 [[noreturn]] void
 fatal_exception (const arch_trap_frame *frame, uint64_t cr2) noexcept
@@ -84,37 +92,126 @@ fatal_exception (const arch_trap_frame *frame, uint64_t cr2) noexcept
 } // namespace
 
 lx::result<uint8_t>
-x86_alloc_external_vector (uint32_t global_irq) noexcept
+x86_alloc_external_vector_block (uint32_t base_global_irq,
+                                 uint32_t count) noexcept
 {
-  if (global_irq >= MAX_IRQS)
+  if (count == 0 || count > 32 || (count & (count - 1u)) != 0
+      || base_global_irq >= MAX_IRQS || count > (MAX_IRQS - base_global_irq))
     {
       return lx::error (LX_ERR_INVALID_ARGS);
     }
 
   irq_spin_lock_guard guard (&g_vec_alloc_lock);
-  for (uint32_t v = X86_VEC_EXTERNAL_BASE; v <= X86_VEC_EXTERNAL_MAX; ++v)
+  // X86_VEC_EXTERNAL_BASE (32) is already aligned to every power-of-two <= 32.
+  for (uint32_t base = X86_VEC_EXTERNAL_BASE;
+       base + count - 1u <= X86_VEC_EXTERNAL_MAX; base += count)
     {
-      if (!g_vec_used[v])
+      bool all_free = true;
+      for (uint32_t i = 0; i < count; ++i)
         {
-          g_vec_used[v] = true;
-          g_vec_to_irq_plus1[v].store (global_irq + 1u,
-                                       ktl::memory_order_release);
-          return lx::ok (static_cast<uint8_t> (v));
+          if (g_vec_used[base + i])
+            {
+              all_free = false;
+              break;
+            }
         }
+      if (!all_free)
+        {
+          continue;
+        }
+      for (uint32_t i = 0; i < count; ++i)
+        {
+          g_vec_used[base + i] = true;
+          g_vec_to_irq_plus1[base + i].store (base_global_irq + i + 1u,
+                                              ktl::memory_order_release);
+        }
+      return lx::ok (static_cast<uint8_t> (base));
     }
   return lx::error (LX_ERR_NO_RESOURCES);
 }
 
 void
-x86_free_external_vector (uint8_t vec) noexcept
+x86_free_external_vector_block (uint8_t base_vec, uint32_t count) noexcept
 {
-  if (vec < X86_VEC_EXTERNAL_BASE || vec > X86_VEC_EXTERNAL_MAX)
+  if (count == 0 || base_vec < X86_VEC_EXTERNAL_BASE)
     {
       return;
     }
+  const uint32_t end = static_cast<uint32_t> (base_vec) + count;
+  if (end - 1u > X86_VEC_EXTERNAL_MAX)
+    {
+      return;
+    }
+
   irq_spin_lock_guard guard (&g_vec_alloc_lock);
-  g_vec_to_irq_plus1[vec].store (VEC_UNBOUND, ktl::memory_order_release);
-  g_vec_used[vec] = false;
+  for (uint32_t v = base_vec; v < end; ++v)
+    {
+      g_vec_to_irq_plus1[v].store (VEC_UNBOUND, ktl::memory_order_release);
+      g_vec_used[v] = false;
+    }
+}
+
+lx::result<uint8_t>
+x86_alloc_external_vector (uint32_t global_irq) noexcept
+{
+  return x86_alloc_external_vector_block (global_irq, 1);
+}
+
+void
+x86_free_external_vector (uint8_t vec) noexcept
+{
+  x86_free_external_vector_block (vec, 1);
+}
+
+lx_status_t
+x86_register_nmi_handler (x86_nmi_handler_t handler) noexcept
+{
+  if (handler == nullptr)
+    {
+      return LX_ERR_INVALID_ARGS;
+    }
+
+  irq_spin_lock_guard guard (&g_nmi_reg_lock);
+  uint32_t free_slot = MAX_X86_NMI_HANDLERS;
+  for (uint32_t i = 0; i < MAX_X86_NMI_HANDLERS; ++i)
+    {
+      const x86_nmi_handler_t cur
+          = g_nmi_handlers[i].load (ktl::memory_order_relaxed);
+      if (cur == handler)
+        {
+          return LX_ERR_ALREADY_EXISTS;
+        }
+      if (cur == nullptr && free_slot == MAX_X86_NMI_HANDLERS)
+        {
+          free_slot = i;
+        }
+    }
+  if (free_slot == MAX_X86_NMI_HANDLERS)
+    {
+      return LX_ERR_NO_RESOURCES;
+    }
+  g_nmi_handlers[free_slot].store (handler, ktl::memory_order_release);
+  return LX_OK;
+}
+
+lx_status_t
+x86_unregister_nmi_handler (x86_nmi_handler_t handler) noexcept
+{
+  if (handler == nullptr)
+    {
+      return LX_ERR_INVALID_ARGS;
+    }
+
+  irq_spin_lock_guard guard (&g_nmi_reg_lock);
+  for (uint32_t i = 0; i < MAX_X86_NMI_HANDLERS; ++i)
+    {
+      if (g_nmi_handlers[i].load (ktl::memory_order_relaxed) == handler)
+        {
+          g_nmi_handlers[i].store (nullptr, ktl::memory_order_release);
+          return LX_OK;
+        }
+    }
+  return LX_ERR_NOT_FOUND;
 }
 
 extern "C" void
@@ -131,6 +228,26 @@ x86_trap_dispatch (arch_trap_frame *frame) noexcept
   if (vec < X86_VEC_EXTERNAL_BASE)
     {
       const auto exc = static_cast<arch::x86_interrupt> (vec);
+      if (exc == arch::x86_interrupt::NMI)
+        {
+          // Lock-free dispatch on NMI IST stack (never acquire a spinlock!).
+          bool handled = false;
+          for (uint32_t i = 0; i < MAX_X86_NMI_HANDLERS; ++i)
+            {
+              const x86_nmi_handler_t fn
+                  = g_nmi_handlers[i].load (ktl::memory_order_acquire);
+              if (fn != nullptr && fn (frame))
+                {
+                  handled = true;
+                }
+            }
+          if (handled)
+            {
+              return;
+            }
+          fatal_exception (frame, 0);
+        }
+
       if (exc == arch::x86_interrupt::PAGE_FAULT)
         {
           const uint64_t cr2 = arch::x86_cr2::read ().address ();

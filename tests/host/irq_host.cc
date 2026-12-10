@@ -198,6 +198,96 @@ host_pic::shutdown_cpu () noexcept
 }
 
 lx_status_t
+host_pic::suspend_cpu () noexcept
+{
+  suspend_cpu_count.fetch_add (1, ktl::memory_order_release);
+  return LX_OK;
+}
+
+lx_status_t
+host_pic::resume_cpu () noexcept
+{
+  resume_cpu_count.fetch_add (1, ktl::memory_order_release);
+  return LX_OK;
+}
+
+bool
+host_pic::msi_is_supported () const noexcept
+{
+  return msi_enabled.load (ktl::memory_order_acquire);
+}
+
+lx::result<irq_msi_block>
+host_pic::msi_alloc_block (uint32_t count, bool is_msix) noexcept
+{
+  if (!msi_is_supported () || count == 0 || count > irq_count ())
+    {
+      return lx::error (LX_ERR_INVALID_ARGS);
+    }
+  for (uint32_t i = 0; i + count <= irq_count (); ++i)
+    {
+      bool ok = true;
+      for (uint32_t j = 0; j < count; ++j)
+        {
+          if (msi_used[i + j])
+            {
+              ok = false;
+              break;
+            }
+        }
+      if (!ok)
+        {
+          continue;
+        }
+      for (uint32_t j = 0; j < count; ++j)
+        {
+          msi_used[i + j] = true;
+        }
+      irq_msi_block block{};
+      block.target_addr = 0xfee00000u;
+      block.target_data = 0x40u + i;
+      block.base_irq = base_irq () + i;
+      block.num_irqs = count;
+      block.is_msix = is_msix;
+      block.allocated = true;
+      return lx::ok (block);
+    }
+  return lx::error (LX_ERR_NO_RESOURCES);
+}
+
+void
+host_pic::msi_free_block (irq_msi_block *block) noexcept
+{
+  if (block == nullptr || !block->allocated || block->base_irq < base_irq ())
+    {
+      return;
+    }
+  const uint32_t off = block->base_irq - base_irq ();
+  if (off + block->num_irqs > irq_count ())
+    {
+      return;
+    }
+  for (uint32_t j = 0; j < block->num_irqs; ++j)
+    {
+      msi_used[off + j] = false;
+    }
+  block->allocated = false;
+}
+
+lx_status_t
+host_pic::msi_mask_unmask (const irq_msi_block *block, uint32_t msi_id,
+                           bool do_mask) noexcept
+{
+  if (block == nullptr || !block->allocated || msi_id >= block->num_irqs
+      || block->base_irq < base_irq ())
+    {
+      return LX_ERR_INVALID_ARGS;
+    }
+  const uint32_t hwirq = (block->base_irq - base_irq ()) + msi_id;
+  return do_mask ? mask (hwirq) : unmask (hwirq);
+}
+
+lx_status_t
 host_pic::init (ktl::string_view name, uint32_t base_irq,
                 uint32_t num_lines) noexcept
 {
@@ -208,8 +298,11 @@ host_pic::init (ktl::string_view name, uint32_t base_irq,
 
   init_cpu_count.store (0, ktl::memory_order_release);
   shutdown_cpu_count.store (0, ktl::memory_order_release);
+  suspend_cpu_count.store (0, ktl::memory_order_release);
+  resume_cpu_count.store (0, ktl::memory_order_release);
   for (uint32_t i = 0; i < num_lines; ++i)
     {
+      msi_used[i] = false;
       lines[i].masked.store (true, ktl::memory_order_release);
       lines[i].enabled.store (false, ktl::memory_order_release);
       lines[i].fail_mask.store (false, ktl::memory_order_release);

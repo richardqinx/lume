@@ -47,6 +47,11 @@
 #define X86_TF_SS 168
 #define X86_TF_SIZE 176
 
+// Byte offsets into `struct cpu_local` used by `idt_entry.S` for per-CPU IRQ
+// stack switching (verified by static_assert in arch/x86/kernel/trap.cc).
+#define X86_CPU_IRQ_DEPTH 64
+#define X86_CPU_TSS 120
+
 #ifndef __ASSEMBLER__
 
 #include <stdint.h>
@@ -100,11 +105,28 @@ extern "C" void x86_trap_dispatch (arch_trap_frame *frame) noexcept;
 void x86_idt_init () noexcept;
 void x86_idt_load_cpu () noexcept;
 
-// Allocates or releases an external IDT vector in [32..239] mapped to
-// `global_irq` for IOAPIC / MSI routing.
+// Allocates or releases an external IDT vector (or a contiguous naturally
+// aligned power-of-two block of up to 32 vectors for PCI MSI/MSI-X) in
+// [32..239], mapped to `[base_global_irq .. base_global_irq + count - 1]`.
 [[nodiscard]] lx::result<uint8_t>
 x86_alloc_external_vector (uint32_t global_irq) noexcept;
 void x86_free_external_vector (uint8_t vec) noexcept;
+
+[[nodiscard]] lx::result<uint8_t>
+x86_alloc_external_vector_block (uint32_t base_global_irq,
+                                 uint32_t count) noexcept;
+void x86_free_external_vector_block (uint8_t base_vec,
+                                     uint32_t count) noexcept;
+
+// Lock-free NMI handler chain (safe to dispatch from NMI IST context without
+// taking any spinlock). Return true if the handler claimed/handled the NMI.
+inline constexpr uint32_t MAX_X86_NMI_HANDLERS = 4;
+using x86_nmi_handler_t = bool (*) (arch_trap_frame *frame) noexcept;
+
+[[nodiscard]] lx_status_t
+x86_register_nmi_handler (x86_nmi_handler_t handler) noexcept;
+[[nodiscard]] lx_status_t
+x86_unregister_nmi_handler (x86_nmi_handler_t handler) noexcept;
 
 #endif // !__ASSEMBLER__
 

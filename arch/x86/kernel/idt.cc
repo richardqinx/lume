@@ -62,7 +62,8 @@ static_assert (offsetof (x86_cpu_gdt, tss_desc) == X86_TSS_SEL);
 
 alignas (4096) constinit ktl::array<arch::system_segment_desc64, 256> g_idt{};
 alignas (CACHE_LINE_SIZE) constinit ktl::array<x86_cpu_gdt, MAX_CPUS> g_gdts{};
-alignas (CACHE_LINE_SIZE) constinit ktl::array<x86_tss, MAX_CPUS> g_tss{};
+alignas (
+    CACHE_LINE_SIZE) constinit ktl::array<x86_cpu_tss_block, MAX_CPUS> g_tss{};
 
 void
 idt_set_gate (uint8_t vec, uintptr_t handler, uint8_t ist,
@@ -82,18 +83,22 @@ idt_set_gate (uint8_t vec, uintptr_t handler, uint8_t ist,
 
 void
 x86_gdt_tss_init_cpu (cpu_id_t cpu_id, uintptr_t rsp0, uintptr_t ist_df,
-                      uintptr_t ist_nmi, uintptr_t ist_mce) noexcept
+                      uintptr_t ist_nmi, uintptr_t ist_mce,
+                      uintptr_t irq_stack_top) noexcept
 {
   LX_ASSERT (arch_irqs_disabled ());
   LX_ASSERT (cpu_id < MAX_CPUS);
+  LX_ASSERT ((irq_stack_top & 0xfu) == 0);
 
-  x86_tss &tss = g_tss[cpu_id];
-  tss = {};
+  x86_cpu_tss_block &block = g_tss[cpu_id];
+  block = {};
+  x86_tss &tss = block.tss;
   tss.rsp0 = rsp0;
   tss.ist[X86_IST_DOUBLE_FAULT - 1] = ist_df;
   tss.ist[X86_IST_NMI - 1] = ist_nmi;
   tss.ist[X86_IST_MCE - 1] = ist_mce;
   tss.io_port_bitmap_base = sizeof (x86_tss);
+  block.irq_stack_top = irq_stack_top;
 
   x86_cpu_gdt &gdt = g_gdts[cpu_id];
   gdt = {};
@@ -129,6 +134,15 @@ x86_gdt_tss_init_cpu (cpu_id_t cpu_id, uintptr_t rsp0, uintptr_t ist_df,
                         : "memory");
 
   cur_cpu ()->arch.tss = &tss;
+}
+
+void
+x86_set_irq_stack_top (cpu_id_t cpu_id, uintptr_t irq_stack_top) noexcept
+{
+  LX_ASSERT (arch_irqs_disabled ());
+  LX_ASSERT (cpu_id < MAX_CPUS);
+  LX_ASSERT ((irq_stack_top & 0xfu) == 0);
+  g_tss[cpu_id].irq_stack_top = irq_stack_top;
 }
 
 void

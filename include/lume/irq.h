@@ -127,6 +127,7 @@ struct alignas (CACHE_LINE_SIZE) irq_desc
   kbl::lazy_init<irq_action_list, kbl::lazy_init_check::NONE>
       actions TA_GUARDED (ctrl_lock){};
   irq_stats stats TA_GUARDED (ctrl_lock){};
+  cpu_set affinity TA_GUARDED (ctrl_lock){};
 
   ktl::atomic<uint32_t> irq_state{ 0 };
   ktl::atomic<bool> thread_alive{ false };
@@ -226,6 +227,20 @@ void irq_disable_sync (uint32_t irq) noexcept;
 // Re-enables a previously disabled IRQ line (fails with LX_ERR_BAD_STATE if
 // FAULT or STOPPING is set).
 [[nodiscard]] lx_status_t irq_enable (uint32_t irq) noexcept;
+
+// Migrates all active IRQs targeting `offline_cpu` onto remaining online CPUs
+// before `offline_cpu` halts.  Caller must be in THREAD context.
+[[nodiscard]] lx_status_t irq_migrate_off_cpu (cpu_id_t offline_cpu) noexcept;
+
+// ---- MSI / MSI-X allocation and masking helpers ----
+
+[[nodiscard]] bool irq_msi_is_supported () noexcept;
+[[nodiscard]] lx::result<irq_msi_block>
+irq_msi_alloc_block (uint32_t count, bool is_msix) noexcept;
+void irq_msi_free_block (irq_msi_block *block) noexcept;
+[[nodiscard]] lx_status_t irq_msi_mask_unmask (const irq_msi_block *block,
+                                               uint32_t msi_id,
+                                               bool mask) noexcept;
 
 // ---- Hard-IRQ dispatch & IRQ thread entry points ----
 

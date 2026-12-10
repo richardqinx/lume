@@ -129,6 +129,19 @@ public:
   {
   }
 
+  // Optional per-CPU power suspend / resume hooks.
+  [[nodiscard]] virtual lx_status_t
+  suspend_cpu () noexcept
+  {
+    return LX_OK;
+  }
+
+  [[nodiscard]] virtual lx_status_t
+  resume_cpu () noexcept
+  {
+    return LX_OK;
+  }
+
   // Optional MSI / MSI-X backend hooks.
   [[nodiscard]] virtual bool
   msi_is_supported () const noexcept
@@ -202,9 +215,11 @@ void irq_unregister_controller (irq_controller *ctrl) noexcept;
 // Looks up the controller owning global `irq` (or nullptr if unmapped).
 [[nodiscard]] irq_controller *irq_lookup_controller (uint32_t irq) noexcept;
 
-// Per-CPU bringup / offline lifecycle fan-out across all registered
-// controllers.
+// Per-CPU bringup / offline / suspend / resume lifecycle fan-out across all
+// registered controllers.
 void irq_init_controllers_percpu () noexcept;
 void irq_shutdown_controllers_percpu () noexcept;
+[[nodiscard]] lx_status_t irq_suspend_controllers_percpu () noexcept;
+[[nodiscard]] lx_status_t irq_resume_controllers_percpu () noexcept;
 
 #endif // LUME_IRQ_CONTROLLER_H

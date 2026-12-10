@@ -17,6 +17,7 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  *
  */
+
 // Status-specialized result type for the Lume kernel.
 //
 // Lume error-handling rules:
@@ -166,12 +167,7 @@ public:
     validate ();
   }
 
-  constexpr explicit result (const base &other) noexcept : base (other)
-  {
-    validate ();
-  }
-
-  constexpr explicit result (base &&other) noexcept : base (ktl::move (other))
+  constexpr explicit result (base other) noexcept : base (other)
   {
     validate ();
   }
@@ -211,6 +207,7 @@ make_result (lx_status_t status) noexcept
     {
       return ok ();
     }
+
   return error_result (status);
 }
 
@@ -223,6 +220,7 @@ make_result (lx_status_t status, T &&value) noexcept (
     {
       return ok (ktl::forward<T> (value));
     }
+
   return error_result (status);
 }
 

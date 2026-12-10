@@ -77,6 +77,7 @@ struct alignas (CACHE_LINE_SIZE) cpu_local
 
   cpu_id_t cpu_id = CPU_ID_INVALID;
   ktl::atomic<cpu_state> state{ cpu_state::ABSENT };
+  uint8_t numa_domain_id = 0;
   ktl::atomic<uint32_t> resched_flags{ 0 };
   ktl::atomic<uint32_t> ipi_pending{ 0 };
   ktl::atomic<task_struct *> current_task{ nullptr };

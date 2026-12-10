@@ -4,3 +4,4 @@
 #
 
 obj-y += panic.o cpu_local.o context.o spin_lock.o time.o timer.o ipi.o irq.o
+obj-y += pool_cache.o kmem.o

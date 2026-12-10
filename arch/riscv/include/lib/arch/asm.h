@@ -32,9 +32,8 @@
 #ifdef __ASSEMBLER__ // clang-format off
 
 
-// Kernel code is compiled with -ffixed-x27 (x27 == s11) so the compiler won't
-// use it.
-#define percpu_ptr s11
+// Lume holds the current cpu_local * in tp (x4), matching arch/cpu_ops.h.
+#define percpu_ptr tp
 
 // This register is permanently reserved by the ABI in the compiler.
 // When shadow call stacks are enabled, gp holds the shadow stack pointer.

@@ -3,4 +3,4 @@
 # Makefile for Lume core kernel subsystems.
 #
 
-obj-y += panic.o cpu_local.o context.o spin_lock.o time.o timer.o
+obj-y += panic.o cpu_local.o context.o spin_lock.o time.o timer.o ipi.o irq.o

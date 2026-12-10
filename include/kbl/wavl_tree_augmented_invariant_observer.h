@@ -28,47 +28,54 @@ namespace kbl
 
 // wavl_tree_augmented_invariant_observer
 //
-// Definition of a WAVLTreeObserver which helps to automate the process of maintaining augmented
-// invariants inside of a WAVL tree.
+// Definition of a WAVL tree observer which helps to automate the process of
+// maintaining augmented invariants inside of a WAVL tree.
 //
 // Traits implementations should contain the following definitions:
 //
-// struct Traits {
-//  // Returns the invariant value for the given node.
-//  static SubtreeValueType get_node_value(const Object& node) { ... }
+// struct traits
+// {
+//   // Returns the invariant value for the given node.
+//   static subtree_value_type get_node_value (const object &node) { ... }
 //
-//  // Returns the invariant value for the given node's subtree.
-//  static SubtreeValueType get_subtree_value(const Object& node) { ... }
+//   // Returns the invariant value for the given node's subtree.
+//   static subtree_value_type get_subtree_value (const object &node) { ... }
 //
-//  // Combines subtree and node invariant values to produce a new subtree invariant value.
-//  static SubtreeValueType combine_values(SubtreeValueType a, SubtreeValueType b) { ... }
+//   // Combines subtree/node invariant values into a new subtree invariant.
+//   static subtree_value_type combine_values (subtree_value_type a,
+//                                             subtree_value_type b) { ... }
 //
-//  // Sets the node's subtree invariant value.
-//  static void set_subtree_value(Object& node, SubtreeValueType val) { ... }
+//   // Sets the node's subtree invariant value.
+//   static void set_subtree_value (object &node, subtree_value_type val)
+//   {
+//     ...
+//   }
 //
-//  // Resets the node's subtree invariant value.
-//  static void reset_subtree_value(Object& target) { ... }
+//   // Resets the node's subtree invariant value.
+//   static void reset_subtree_value (object &target) { ... }
 // };
 //
-// In addition to the traits which define the value to maintain, wavl_tree_augmented_invariant_observer
-// has two more boolean template parameters which can be used to control behavior:
+// In addition to the traits which define the value to maintain,
+// wavl_tree_augmented_invariant_observer has two more boolean template
+// parameters which can be used to control behavior:
 //
 // allow_insert_or_find_collision
 // allow_insert_or_replace_collision
 //
-// By default, both of these values are true. If a collision happens during either an insert_or_find
-// or an insert_or_replace operation, the subtree invariant will be maintained.  On the other hand,
-// if a user knows that they will never encounter collisions as a result of one or the other (or
-// both) of these operations, they may set the appropriate Allow template argument to false, causing
-// the wavl_tree_augmented_invariant_observer to fail a LX_DEBUG_ASSERT in the case that associated
-// collision is ever encountered during operation.
+// By default, both of these values are true.  If a collision happens during
+// either an insert_or_find or an insert_or_replace operation, the subtree
+// invariant will be maintained.  On the other hand, if a user knows that they
+// will never encounter collisions as a result of one or the other (or both)
+// of these operations, they may set the corresponding boolean template
+// argument to false, causing wavl_tree_augmented_invariant_observer to fail
+// an LX_DEBUG_ASSERT if the associated collision is ever encountered.
 //
 template <typename Traits, bool allow_insert_or_find_collision = true,
           bool allow_insert_or_replace_collision = true>
 struct wavl_tree_augmented_invariant_observer
 {
 public:
-  // Initializes the subtree value of the node when it is first inserted as a leaf.
+  // Initializes the subtree value when the node is first inserted as a leaf.
   template <typename Iter>
   static void
   record_insert (Iter node)
@@ -76,7 +83,7 @@ public:
     Traits::set_subtree_value (*node, Traits::get_node_value (*node));
   }
 
-  // Updates the subtree value of an ancestor node as it is traversed during insertion.
+  // Updates an ancestor's subtree value as it is traversed during insertion.
   template <typename T, typename Iter>
   static void
   record_insert_traverse (T *node, Iter ancestor)
@@ -88,8 +95,8 @@ public:
     Traits::set_subtree_value (*ancestor, combined_value);
   }
 
-  // Fixes invalid invariants in nodes traversed along the path to the colliding node when a node is
-  // not inserted into the tree due to the collision.
+  // Fixes invalid invariants in nodes traversed along the path to the
+  // colliding node when a node is not inserted due to the collision.
   template <typename T, typename Iter>
   static void
   record_insert_collision (T *, Iter collision)
@@ -98,21 +105,21 @@ public:
     recompute_until_root (collision);
   }
 
-  // The node is still in the tree and is about to be replaced by replacement. Temporarily update
-  // the value of node to the value of the replacement, then propagate the value up the tree to the
-  // root and transfer the computed invariant value for the node's subtree over to the
-  // replacement.
+  // The node is still in the tree and is about to be replaced by replacement.
+  // Temporarily update its value to the replacement's, then propagate the
+  // value up the tree to the root and transfer the computed invariant value
+  // for the node's subtree to the replacement.
 
-  // Fixes invalid invariants in nodes traversed along the path to the colliding node when a node is
-  // replaced in the tree due to the collision.
+  // Fixes invalid invariants in nodes traversed along the path to the
+  // colliding node when a node is replaced in the tree due to the collision.
   template <typename Iter, typename T>
   static void
   record_insert_replace (Iter node, T *replacement)
   {
     LX_DEBUG_ASSERT (allow_insert_or_replace_collision);
-    // The node is still in the tree and will be swapped out with replacement after this hook
-    // returns. Set node to the value of the replacement so that the effect of the node's removal
-    // can be propagated up the tree.
+    // The node is still in the tree and will be swapped out with replacement
+    // after this hook returns.  Set its value to the replacement's so that
+    // the effect of the node's removal can be propagated up the tree.
     update_subtree_value (Traits::get_node_value (*replacement), node);
     recompute_until_root (node.parent ());
 
@@ -122,34 +129,34 @@ public:
     Traits::reset_subtree_value (*node);
   }
 
-  // Rotations are used to adjust the height of nodes that are out of balance. During a rotation,
-  // the pivot takes the position of the parent, and takes over storing the invariant value for the
-  // subtree, as all of the nodes in the overall subtree remain the same. The original parent
-  // inherits the lr_child of the pivot, potentially invalidating its new subtree and requiring an
-  // update.
+  // Rotations adjust the height of nodes that are out of balance.  During a
+  // rotation, the pivot takes the parent's position and stores the invariant
+  // value for the subtree, as the overall subtree retains the same nodes.
+  // The original parent inherits the pivot's lr_child, potentially
+  // invalidating its new subtree and requiring an update.
   //
   // The following diagrams the relationship of the nodes in a left rotation:
   //
-  //           ::After::                      ::Before::                           |
-  //                                                                               |
-  //             pivot                          parent                             |
-  //            /     \                         /    \                             |
-  //        parent  rl_child  <-----------  sibling  pivot                         |
-  //        /    \                                   /   \                         |
-  //   sibling  lr_child                       lr_child  rl_child                  |
+  //           ::After::                      ::Before::                 |
+  //                                                                     |
+  //             pivot                          parent                   |
+  //            /     \                         /    \                   |
+  //        parent  rl_child  <-----------  sibling  pivot               |
+  //        /    \                                   /   \               |
+  //   sibling  lr_child                       lr_child  rl_child        |
   //
-  // In a right rotation, all of the relationships are reflected. However, this does not affect the
-  // update logic.
+  // In a right rotation, all relationships are reflected.  This does not
+  // affect the update logic.
   template <typename Iter>
   static void
   record_rotation (Iter pivot, Iter lr_child, Iter, Iter parent, Iter sibling)
   {
-    // The overall subtree value does not change as pivot node assumes the position of the parent
-    // node.
+    // The overall subtree value does not change as the pivot assumes the
+    // parent's position.
     Traits::set_subtree_value (*pivot, Traits::get_subtree_value (*parent));
 
-    // Update the parent node subtree state to reflect the new descendent nodes, sibling and
-    // lr_child.
+    // Update the parent's subtree state to reflect its new descendants:
+    // sibling and lr_child.
     auto parent_value = Traits::get_node_value (*parent);
 
     if (sibling)
@@ -171,8 +178,8 @@ public:
     Traits::set_subtree_value (*parent, parent_value);
   }
 
-  // Restores the subtree values of the invalidated ancestors from the point of removal up to the
-  // root node.
+  // Restores the subtree values of invalidated ancestors from the removal
+  // point up to the root node.
   template <typename T, typename Iter>
   static void
   record_erase (T *node, Iter invalidated)
@@ -181,7 +188,8 @@ public:
     Traits::reset_subtree_value (*node);
   }
 
-  // Promotion/Demotion/DoubleRotation count hooks are not needed to maintain subtree invariants.
+  // Promotion, demotion, and double-rotation count hooks are not needed to
+  // maintain subtree invariants.
   static void
   record_insert_promote ()
   {

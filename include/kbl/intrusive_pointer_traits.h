@@ -34,12 +34,16 @@ namespace detail
 {
 
 // Controls which pointer types are permitted in intrusive containers.
-template <typename T>
-struct container_ptr_traits;
+// Containers store raw links internally.  leak transfers a managed reference
+// into those links without releasing it, and reclaim reconstructs the pointer
+// when an element is removed.  get_raw only borrows; copy, when supported,
+// creates another pointer with the pointer type's normal ownership semantics.
+// IS_MANAGED determines whether clearing a container releases references;
+// CAN_COPY determines whether copying insertion overloads are available.
+template <typename T> struct container_ptr_traits;
 
 // Traits for unmanaged raw pointers.
-template <typename T>
-struct container_ptr_traits<T *>
+template <typename T> struct container_ptr_traits<T *>
 {
   using value_type = T;
   using ref_type = T &;
@@ -112,8 +116,7 @@ struct container_ptr_traits<::ktl::unique_ptr<T, Deleter>>
 };
 
 // Traits for intrusively reference-counted kbl::ref_ptr<T>.
-template <typename T>
-struct container_ptr_traits<::kbl::ref_ptr<T>>
+template <typename T> struct container_ptr_traits<::kbl::ref_ptr<T>>
 {
   using value_type = T;
   using ref_type = T &;

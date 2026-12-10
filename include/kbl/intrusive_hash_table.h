@@ -80,6 +80,11 @@ namespace kbl
 //   auto storage = ktl::unique_ptr<bucket_type[]> (...);
 //   my_hash_table ht{ktl::move (storage), cnt};
 //
+// Providing storage at construction makes the dynamic table valid for its
+// entire lifetime.  Its bucket array cannot be released or replaced before
+// destruction.  The table itself does not allocate this storage; callers must
+// obtain and initialize it through an appropriate kernel allocator.
+//
 // For cases where storage cannot be provided at construction time, dynamic
 // hash_tables also support delayed initialization by passing
 // `hash_table_option::DELAYED_INIT` to the constructor, and then calling
@@ -87,6 +92,12 @@ namespace kbl
 //
 //   my_hash_table ht{kbl::hash_table_option::DELAYED_INIT};
 //   ht.init (ktl::move (storage), cnt);
+//
+// Before init (), the delayed-init instance has no bucket storage.  init ()
+// is not idempotent: supply non-null storage and a positive count once only.
+// This supports objects whose required bucket count or storage is unavailable
+// when the containing object is first constructed.  The safe pre-init queries
+// and clearing operations are listed below; all bucket accesses require init.
 //
 // * Hash function requirements and performance implications *
 //
@@ -279,6 +290,9 @@ private:
 // be in [0, NumBuckets - 1].  Users of default_hash_traits only need to
 // implement a static `ObjType::get_hash(const KeyType&)` method; for static
 // bucket counts, default_hash_traits applies `% NumBuckets` automatically.
+// A custom static hash-traits class that already produces valid bucket indices
+// avoids this extra division/modulus.  Dynamic tables always apply the modulus
+// themselves, even when supplied custom hash traits.
 template <typename KeyType, typename ObjType, typename HashType,
           HashType NumBuckets>
 struct default_hash_traits
@@ -313,6 +327,7 @@ template <
 class hash_table
 {
 private:
+  // Shared implementation parameterized by mutable or const bucket iterators.
   template <typename IterTraits> class iterator_impl;
   struct iterator_traits;
   struct const_iterator_traits;
@@ -340,6 +355,7 @@ public:
   using iterator = iterator_impl<iterator_traits>;
   using const_iterator = iterator_impl<const_iterator_traits>;
 
+  // Alias for this precise container instantiation.
   using container_type = hash_table<KeyType, PtrType, BucketType, HashType,
                                     NumBuckets, KeyTraits, HashTraits>;
 
@@ -354,6 +370,8 @@ public:
   static_assert (ktl::is_unsigned_v<HashType>,
                  "HashType must be an unsigned integer");
 
+  // Default construction is only available with statically stored buckets.
+  // The fixed bucket array is part of the table and starts empty and valid.
   constexpr hash_table () noexcept
   {
     static_assert (
@@ -364,6 +382,8 @@ public:
     common_static_asserts ();
   }
 
+  // Take ownership of a nonempty array of already constructed empty buckets.
+  // This form is only available for DYNAMIC_BUCKET_COUNT tables.
   hash_table (ktl::unique_ptr<BucketType[]> buckets_storage,
               size_t bucket_count) noexcept
       : m_buckets (ktl::move (buckets_storage), bucket_count)
@@ -374,6 +394,8 @@ public:
     common_static_asserts ();
   }
 
+  // Opt into delayed initialization.  Operations needing buckets must wait
+  // until init (); see the declaration/initialization notes above.
   explicit constexpr hash_table (hash_table_option) noexcept : m_buckets ()
   {
     static_assert (
@@ -382,6 +404,9 @@ public:
     common_static_asserts ();
   }
 
+  // Provide dynamic bucket storage exactly once for a delayed-init table.
+  // The pointer must be non-null, bucket_count must be positive and fit in
+  // hash_type, and every bucket must initially be empty.
   void
   init (ktl::unique_ptr<BucketType[]> buckets_storage, size_t bucket_count)
   {
@@ -390,6 +415,8 @@ public:
     m_buckets.init (ktl::move (buckets_storage), bucket_count);
   }
 
+  // Managed buckets release their references during destruction.  Unmanaged
+  // tables must have been emptied without destroying any still-linked object.
   ~hash_table () { LX_DEBUG_ASSERT (ptr_traits::IS_MANAGED || is_empty ()); }
 
   // Standard begin/end, cbegin/cend iterator accessors.
@@ -436,6 +463,7 @@ public:
   }
 
   // make_iterator: construct an iterator out of a reference to an object.
+  // obj must already be in this table, with the same key it had at insertion.
   [[nodiscard]] iterator
   make_iterator (value_type &obj)
   {
@@ -452,6 +480,10 @@ public:
     return const_iterator (this, ndx, m_buckets[ndx].make_iterator (obj));
   }
 
+  // Insert a non-null, unlinked object.  Its key must not already exist in
+  // this table.  If a duplicate is possible, use insert_or_find or
+  // insert_or_replace instead of relying on the duplicate-key assertion.
+  // Copying and moving forms follow ptr_type's ownership semantics.
   void
   insert (const ptr_type &ptr)
   {
@@ -559,6 +591,7 @@ public:
     return replaced;
   }
 
+  // Return the object with an equal key, or this table's end () if absent.
   [[nodiscard]] iterator
   find (const key_type &key)
   {
@@ -586,6 +619,9 @@ public:
                : const_iterator (this, const_iterator::end_tag::END);
   }
 
+  // Erase the matching key and return its pointer, or null if not found.
+  // The appropriate bucket's keyed-erase helper chooses direct lookup or a
+  // predicate scan according to the bucket's associative-container support.
   ptr_type
   erase (const key_type &key)
   {
@@ -601,6 +637,8 @@ public:
     return ret;
   }
 
+  // Erase an element iterator from this table.  An invalid iterator returns
+  // null; an iterator to an actual element must not belong to another table.
   ptr_type
   erase (const iterator &iter)
   {
@@ -614,6 +652,8 @@ public:
     return direct_erase (m_buckets[iter.m_bucket_ndx], *iter);
   }
 
+  // Erase this member and transfer its pointer to the caller.  The bucket's
+  // traits determine whether direct erase is O(1) or needs a linear search.
   ptr_type
   erase (value_type &obj)
   {
@@ -645,6 +685,9 @@ public:
   //
   // Perform a clear_unsafe on all buckets and reset the internal count to 0.
   // Only permitted for unmanaged pointer types with ALLOW_CLEAR_UNSAFE.
+  // This is also safe before delayed initialization.  It abandons node state
+  // rather than unlinking objects; see <kbl/intrusive_single_list.h> for the
+  // lifecycle restrictions and think carefully before choosing this operation.
   void
   clear_unsafe ()
   {
@@ -667,18 +710,21 @@ public:
     m_count = 0;
   }
 
+  // Return the bucket count, or zero before delayed initialization.
   [[nodiscard]] hash_type
   bucket_count () const noexcept
   {
     return m_buckets.size ();
   }
 
+  // The element count is always maintained, including before delayed init.
   [[nodiscard]] size_t
   size () const noexcept
   {
     return m_count;
   }
 
+  // An uninitialized delayed-init table also has no elements.
   [[nodiscard]] bool
   is_empty () const noexcept
   {
@@ -756,6 +802,7 @@ public:
   }
 
 private:
+  // Mutable iterators use mutable bucket begin/end and object references.
   struct iterator_traits
   {
     using ref_type = typename ptr_traits::ref_type;
@@ -775,6 +822,7 @@ private:
     }
   };
 
+  // Const iterators use the bucket's const begin/end and object references.
   struct const_iterator_traits
   {
     using ref_type = typename ptr_traits::const_ref_type;
@@ -794,6 +842,9 @@ private:
     }
   };
 
+  // Iterate within a bucket, skipping empty buckets at each boundary.
+  // Decrement is available only when the bucket iterator is bidirectional;
+  // C++23 requires clauses exclude it for singly-linked bucket types.
   template <class IterTraits> class iterator_impl
   {
   private:
@@ -835,6 +886,8 @@ private:
         }
       LX_DEBUG_ASSERT (m_hash_table != nullptr);
 
+      // Advance within the bucket, then seek the next nonempty bucket if this
+      // step reached the current bucket's end marker.
       ++m_iter;
       advance_if_invalid_iter ();
       return *this;
@@ -845,18 +898,22 @@ private:
     iterator_impl &
     operator-- () noexcept
     {
+      // A default-constructed iterator is unbound and must remain invalid.
       if (m_hash_table == nullptr)
         {
           LX_DEBUG_ASSERT (!is_valid ());
           return *this;
         }
 
+      // Try the preceding element here before searching earlier buckets.
       --m_iter;
       if (m_iter.is_valid ())
         {
           return *this;
         }
 
+      // Crossing a bucket's beginning requires finding a preceding nonempty
+      // bucket and taking its final element.
       while (m_bucket_ndx > 0)
         {
           --m_bucket_ndx;
@@ -869,6 +926,8 @@ private:
             }
         }
 
+      // We stepped before the first element.  Normalize to the table's end
+      // representation: the end marker of the final bucket.
       m_bucket_ndx = last_bucket_ndx ();
       m_iter = IterTraits::bucket_end (get_bucket (m_bucket_ndx));
       return *this;
@@ -953,6 +1012,8 @@ private:
     void
     advance_if_invalid_iter () noexcept
     {
+      // An exhausted bucket may be followed by empty buckets.  Select the
+      // first remaining element, or the final bucket's end marker if none.
       if (!m_iter.is_valid ())
         {
           while (m_bucket_ndx < last_bucket_ndx ())
@@ -1017,16 +1078,22 @@ private:
   {
     using node_state = detail::node_state_t<node_traits, ref_type>;
 
+    // The bucket checks this too, but the table must use the same ownership
+    // type as the node whose links it stores.
     static_assert (ktl::is_same_v<ptr_type, typename node_state::ptr_type>,
                    "hash_table pointer type must match its node pointer type");
+    // Direct node removal would bypass m_count.  A hash table always tracks
+    // its size, so it cannot permit ALLOW_REMOVE_FROM_CONTAINER.
     static_assert (!(node_state::NODE_OPTIONS
                      & node_options::ALLOW_REMOVE_FROM_CONTAINER),
                    "hash_table does not support ALLOW_REMOVE_FROM_CONTAINER");
   }
 
+  // Iterators need access to the table's bucket storage.
   friend iterator;
   friend const_iterator;
 
+  // Hash tables cannot be copied, assigned, or moved.
   hash_table (const hash_table &) = delete;
   hash_table &operator= (const hash_table &) = delete;
   hash_table (hash_table &&) = delete;
@@ -1063,10 +1130,11 @@ private:
 
 // tagged_hash_table<> is intended for use with containable_base_classes<>.
 //
-// Derive from containable_base_classes<tagged_singly_linked_listable<...>, ...>
+// Derive from containable_base_classes with tagged_singly_linked_listable
 // (or tagged_doubly_linked_listable<...>) and pass the matching TagType to
 // tagged_hash_table<> so objects can live in multiple intrusive containers
 // concurrently.
+// See <kbl/intrusive_container_utils.h> for the tag and lifecycle rules.
 template <
     typename KeyType, typename PtrType, typename TagType,
     typename BucketType = tagged_singly_linked_list<PtrType, TagType>,

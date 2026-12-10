@@ -31,23 +31,18 @@
 namespace kbl
 {
 
-template <typename T>
-class ref_ptr;
+template <typename T> class ref_ptr;
 
-template <typename T>
-[[nodiscard]] ref_ptr<T> adopt_ref (T *ptr);
+template <typename T> [[nodiscard]] ref_ptr<T> adopt_ref (T *ptr);
 
-template <typename T>
-[[nodiscard]] ref_ptr<T> import_from_raw_ptr (T *ptr);
+template <typename T> [[nodiscard]] ref_ptr<T> import_from_raw_ptr (T *ptr);
 
 namespace detail
 {
 
-template <typename T>
-[[nodiscard]] ref_ptr<T> make_ref_ptr_no_adopt (T *ptr);
+template <typename T> [[nodiscard]] ref_ptr<T> make_ref_ptr_no_adopt (T *ptr);
 
-template <typename T>
-[[nodiscard]] T *leak_to_raw_ptr (ref_ptr<T> *ptr);
+template <typename T> [[nodiscard]] T *leak_to_raw_ptr (ref_ptr<T> *ptr);
 
 } // namespace detail
 
@@ -55,8 +50,7 @@ template <typename T>
 // T (typically deriving from kbl::ref_counted<T>).  When the reference count
 // reaches 0, invokes T::kbl_recycle() if T derives from kbl::recyclable<T>,
 // otherwise deletes the object.
-template <typename T>
-class ref_ptr final
+template <typename T> class ref_ptr final
 {
 public:
   using element_type = T;
@@ -110,8 +104,10 @@ public:
   ref_ptr (ref_ptr &&r) noexcept : m_ptr (r.m_ptr) { r.m_ptr = nullptr; }
 
   // Implicit upcast via move construction.
+  // Take the raw pointer and clear r without changing the reference count.
   template <typename U>
     requires ktl::is_convertible_v<U *, T *>
+  // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
   ref_ptr (ref_ptr<U> &&r) noexcept : m_ptr (r.m_ptr)
   {
     static_assert ((ktl::is_class_v<T> == ktl::is_class_v<U>)
@@ -133,7 +129,9 @@ public:
 
   // Construct via explicit downcast; ptr must refer to the same object as
   // base.
+  // Clear base after taking ownership; the reference count stays unchanged.
   template <typename BaseType>
+  // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
   ref_ptr (T *ptr, ref_ptr<BaseType> &&base) noexcept : m_ptr (ptr)
   {
     LX_ASSERT (static_cast<BaseType *> (m_ptr) == base.m_ptr);
@@ -194,7 +192,7 @@ public:
   }
 
   [[nodiscard]] T *
-  operator-> () const noexcept
+  operator->() const noexcept
   {
     return m_ptr;
   }
@@ -218,8 +216,7 @@ public:
   }
 
 private:
-  template <typename U>
-  friend class ref_ptr;
+  template <typename U> friend class ref_ptr;
   friend ref_ptr<T> adopt_ref<T> (T *);
   friend ref_ptr<T> import_from_raw_ptr<> (T *);
   friend ref_ptr<T> detail::make_ref_ptr_no_adopt<> (T *ptr);
@@ -315,8 +312,7 @@ leak_to_raw_ptr (ref_ptr<T> *ptr)
 }
 
 // Wrapper class that can be friended by T when T's constructor is private.
-template <typename T>
-class make_ref_counted_helper final
+template <typename T> class make_ref_counted_helper final
 {
 public:
   template <typename... Args>

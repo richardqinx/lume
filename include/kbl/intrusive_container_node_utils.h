@@ -31,8 +31,9 @@ namespace kbl
 namespace detail
 {
 
-template <typename DerivedType>
-struct common_node_state_base
+// Enforce the node_options policy without copying the derived node's links.
+// A newly constructed node starts unlinked; assignment preserves membership.
+template <typename DerivedType> struct common_node_state_base
 {
   static constexpr bool NODE_COPY_SUPPORTED
       = (DerivedType::NODE_OPTIONS
@@ -50,6 +51,10 @@ struct common_node_state_base
   constexpr common_node_state_base () noexcept = default;
   ~common_node_state_base () = default;
 
+  // Copy construction requires ALLOW_COPY or ALLOW_COPY_FROM_CONTAINER.
+  // Unless the latter is set, copying a linked source asserts.  If debug
+  // assertions are disabled, the new node still starts default-constructed
+  // and unlinked; the source's container state is never copied.
   common_node_state_base (const common_node_state_base &other)
       : common_node_state_base ()
   {
@@ -64,6 +69,10 @@ struct common_node_state_base
       }
   }
 
+  // Copy assignment requires the same opt-in.  Without
+  // ALLOW_COPY_FROM_CONTAINER, neither source nor destination may be linked.
+  // Regardless of the option or debug-assert configuration, the operation
+  // leaves both nodes' membership unchanged to avoid corrupting a container.
   common_node_state_base &
   operator= (const common_node_state_base &other)
   {
@@ -82,6 +91,9 @@ struct common_node_state_base
     return *this;
   }
 
+  // Move construction and assignment follow the corresponding copy rules,
+  // using ALLOW_MOVE / ALLOW_MOVE_FROM_CONTAINER.  Neither operation changes
+  // the source's links, and assignment never changes the destination's links.
   common_node_state_base (common_node_state_base &&other) noexcept
       : common_node_state_base ()
   {

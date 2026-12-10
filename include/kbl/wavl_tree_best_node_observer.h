@@ -28,78 +28,94 @@ namespace kbl
 
 // wavl_tree_best_node_observer
 //
-// Definition of a WAVLTreeObserver which helps to automate the process of
+// Definition of a WAVL tree observer which helps to automate the process of
 // maintaining a "best value in this subtree" invariant inside of a WAVL tree.
 //
 // For example, consider a set of objects, each of which has an "Priority" and
 // an "Awesomeness" property.  If a user is maintaining a collection of these
 // objects indexed by "Priority", they may want to be able to easily answer
 // questions about the maximum "Awesomeness" of sets of objects partitioned by
-// priority.  If every member in the tree also maintained a "maximum Awesomeness
-// for my subtree" value, then the following questions can be easily answered.
+// priority.  If every member in the tree also maintained a
+// "maximum Awesomeness for my subtree" value, these questions can be answered.
 //
 // 1) What is the maximum awesomeness across all members of the tree?  This is
 //    the maximum subtree awesomeness of the root node of the tree.
 // 2) What is the maximum awesomeness across all members of the tree with a
-//    priority > X?  This is the maximum subtree awesomeness of
-//    tree.upper_bound(X) (if such a node exists).
+//    priority > X?  Search the priority boundary and combine node values and
+//    the stored maxima of subtrees lying entirely above X.  The subtree at
+//    tree.upper_bound (X) alone need not contain every qualifying node.
 //
 // wavl_tree_best_node_observer implements all of the observer hooks needed to
-// maintain such an invariant based on a set of Traits defined by the user which
-// allow the wavl_tree_best_node_observer to know when one node has a "better" value
-// than another node, and to access the per-node storage which holds the "best"
-// value for a subtree.
+// maintain such an invariant based on user-defined Traits.  These tell
+// wavl_tree_best_node_observer when one node has a "better" value,
+// and provide access to per-node storage holding the "best" subtree value.
 //
 // Traits implementations should contain the following definitions:
 //
-// struct Traits {
-//  // TODO(johngro): When we are allowed to use C++20, make this a more formal
-//  // concept definition.
-//  // Returns a node's value.  In the example above, this is the node's "awesomeness".
-//  static value_type get_value(const Object& node) { ... }
+// Lume uses C++23.  These requirements describe the existing template
+// interface.  Member instantiation checks them without a named concept.
 //
-//  // Returns the current "best" value of the subtree rooted at node.
-//  static value_type get_subtree_best(const Object& node) { ... }
+// struct traits
+// {
+//   // Returns a node's value: its "awesomeness" in the example above.
+//   static value_type get_value (const object &node) { ... }
 //
-//  // Compares two values, and returns true if |a| is "better" than |b|.  Otherwise false.
-//  static bool compare(value_type a, value_type b) { ... }
+//   // Returns the current "best" value of the subtree rooted at node.
+//   static value_type get_subtree_best (const object &node) { ... }
 //
-//  // Assigns the value |val| to the node's subtree-best storage.
-//  static void assign_best(Object& node, value_type val) { ... }
+//   // Returns true if a is "better" than b, and false otherwise.
+//   static bool compare (value_type a, value_type b) { ... }
 //
-//  // Resets the value node's subtree-best storage.  Called when nodes are
-//  // being removed from their tree.  Note that users don't _have_ to make use
-//  // of this hook if they do not care about stale values being stored in their
-//  // subtree-best storage.
-//  static void reset_best(Object& target) { ... }
+//   // Assigns val to the node's subtree-best storage.
+//   static void assign_best (object &node, value_type val) { ... }
+//
+//   // Resets subtree-best storage when a node is removed.  The operation may
+//   // be a no-op if the caller does not care about stale removed-node values.
+//   static void reset_best (object &target) { ... }
 // };
 //
-// The Traits used for the "awesomeness" example given above might look like the
-// following if "awesomeness" was expressed as a strictly positive uint32_t:
+// Traits for the "awesomeness" example might look like the following when
+// "awesomeness" is expressed as a strictly positive uint32_t:
 //
-// struct AwesomeObj {
-//   // ...
-//   static constexpr uint32_t kInvalidAwesomeness = 0;
+// struct awesome_obj
+// {
+//   static constexpr uint32_t INVALID_AWESOMENESS = 0;
 //   uint32_t priority;
 //   uint32_t awesomeness;
-//   uint32_t subtree_best{kInvalidAwesomeness};
+//   uint32_t subtree_best{ INVALID_AWESOMENESS };
 // };
 //
-// struct MaxAwesomeTraits {
-//  static uint32_t get_value(const AwesomeObj& node) { return node.awesomeness; }
-//  static uint32_t get_subtree_best(const AwesomeObj& node) { return node.subtree_best; }
-//  static bool compare(uint32_t a, uint32_t b) { return a > b; }
-//  static void assign_best(AwesomeObj& node, uint32_t val) { node.subtree_best = val; }
-//  static void reset_best(AwesomeObj& target) {
-//    target.subtree_best = AwesomeObj::kInvalidAwesomeness;
-//  }
+// struct max_awesome_traits
+// {
+//   static uint32_t get_value (const awesome_obj &node)
+//   {
+//     return node.awesomeness;
+//   }
+//
+//   static uint32_t get_subtree_best (const awesome_obj &node)
+//   {
+//     return node.subtree_best;
+//   }
+//
+//   static bool compare (uint32_t a, uint32_t b) { return a > b; }
+//
+//   static void assign_best (awesome_obj &node, uint32_t val)
+//   {
+//     node.subtree_best = val;
+//   }
+//
+//   static void reset_best (awesome_obj &target)
+//   {
+//     target.subtree_best = awesome_obj::INVALID_AWESOMENESS;
+//   }
 // };
 //
-// using MaxAwesomeObserver = kbl::wavl_tree_best_node_observer<MaxAwesomeTraits>;
+// using max_awesome_observer
+//     = kbl::wavl_tree_best_node_observer<max_awesome_traits>;
 //
 // In addition to the traits which define the "best" value to maintain,
-// wavl_tree_best_node_observer has two more boolean template parameters which can
-// be used to control behavior.  They are:
+// wavl_tree_best_node_observer has two more boolean template parameters
+// which can be used to control behavior.  They are:
 //
 // allow_insert_or_find_collision
 // allow_insert_or_replace_collision
@@ -108,9 +124,9 @@ namespace kbl
 // either an insert_or_find or an insert_or_replace operation, the "best value"
 // invariant will be maintained.  On the other hand, if a user knows that they
 // will never encounter collisions as a result of one or the other (or both) of
-// these operations, they may set the appropriate Allow template argument to
-// false, causing the wavl_tree_best_node_observer to fail a LX_DEBUG_ASSERT in the
-// case that associated collision is ever encountered during operation.
+// these operations, they may set the corresponding boolean template argument
+// to false, causing wavl_tree_best_node_observer to fail an LX_DEBUG_ASSERT
+// if that collision is ever encountered during operation.
 //
 template <typename Traits, bool allow_insert_or_find_collision = true,
           bool allow_insert_or_replace_collision = true>
@@ -128,10 +144,10 @@ public:
   static void
   record_insert_collision (T *, Iter collision)
   {
-    // |node| did not actually end up getting inserted into the tree, but all of
+    // |node| did not end up getting inserted into the tree, but all of
     // the node down until collision we updated during the descent during calls
     // to record_insert_traverse.  We need to restore the "best" invariant by
-    // re-computing the proper values starting from collision, up until we reach
+    // recomputing the proper values starting from collision, until we reach
     // root.
     LX_DEBUG_ASSERT (allow_insert_or_find_collision);
     recompute_until_root (collision);
@@ -143,10 +159,10 @@ public:
   {
     // |node| is still in the tree, but it is about to be replaced by
     // |replacement|.  Update the value of |node| to hold the value of
-    // |replacement|, then propagate the value up the tree to the root (as we do
+    // |replacement|, then propagate it up to the root (as we do
     // in the case of an erase operation).  Once  we are finished, transfer the
     // computed "best" value for |node|'s subtree over to replacement, then
-    // reset the value of node (as it is just about to be removed from the tree,
+    // reset the value of node (as it is about to be removed from the tree,
     // and replaced with |replacement|).
     LX_DEBUG_ASSERT (allow_insert_or_replace_collision);
     update_best (Traits::get_value (*replacement), node);
@@ -169,7 +185,7 @@ public:
   }
 
   // Rotations are used to adjust the height of nodes that are out of balance.
-  // During a rotation, the pivot takes the position of the parent, and takes over
+  // During a rotation, the pivot takes the parent's position and takes over
   // storing the "best" value for the subtree, as all of the nodes in the
   // overall subtree remain the same. The original parent inherits the lr_child
   // of the pivot, potentially invalidating its new subtree and requiring an
@@ -177,13 +193,13 @@ public:
   //
   // The following diagrams the relationship of the nodes in a left rotation:
   //
-  //           ::After::                      ::Before::                           |
-  //                                                                               |
-  //             pivot                          parent                             |
-  //            /     \                         /    \                             |
-  //        parent  rl_child  <-----------  sibling  pivot                         |
-  //        /    \                                   /   \                         |
-  //   sibling  lr_child                       lr_child  rl_child                  |
+  //           ::After::                      ::Before::                 |
+  //                                                                     |
+  //             pivot                          parent                   |
+  //            /     \                         /    \                   |
+  //        parent  rl_child  <-----------  sibling  pivot               |
+  //        /    \                                   /   \               |
+  //   sibling  lr_child                       lr_child  rl_child        |
   //
   // In a right rotation, all of the relationships are reflected. However, this
   // does not affect the update logic.

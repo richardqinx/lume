@@ -39,16 +39,16 @@
 // originally described in
 //
 // Bernhard Haeupler, Siddhartha Sen, and Robert E. Tarjan. 2015.
-// Rank-Balanced Trees. ACM Trans. Algorithms 11, 4, Article 30 (June 2015), 26 pages.
+// Rank-Balanced Trees. ACM Trans. Algorithms 11, 4, Article 30
+// (June 2015), 26 pages.
 // DOI=http://dx.doi.org/10.1145/2689412
 //
 // See also
 // https://en.wikipedia.org/wiki/WAVL_tree
 // http://sidsen.azurewebsites.net/papers/rb-trees-talg.pdf
 //
-// wavl_tree<>s, like hash_tables, are associative containers and support all of
-// the same key-centric operations (such as find() and insert_or_find()) that
-// hash_tables support.
+// Like hash_tables, wavl_tree<>s are associative containers and support the
+// same key-centric operations, such as find () and insert_or_find ().
 //
 // Additionally, wavl_trees are internally ordered by key (unlike hash_tables
 // which are un-ordered). Iteration forwards or backwards runs in amortized
@@ -129,8 +129,8 @@ public:
   }
 
   // Defer to common_node_state_base for enforcement of the various copy/move
-  // rules.  Make sure, however, that we explicitly do not allow our own default
-  // construction/assignment operators change anything about our state.
+  // rules.  Our own construction and assignment operators must not change
+  // any of this node's membership state.
   wavl_tree_node_state_base (const wavl_tree_node_state_base &other)
       : base (other)
   {
@@ -173,7 +173,8 @@ struct wavl_tree_node_state<ptr_type_param, Options,
 {
   wavl_tree_node_state () = default;
 
-  // Defer to wavl_tree_node_state_base for enforcement of the various copy/move rules.
+  // Defer to wavl_tree_node_state_base for enforcement of the various
+  // copy/move rules.
   wavl_tree_node_state (const wavl_tree_node_state &) = default;
   wavl_tree_node_state &operator= (const wavl_tree_node_state &) = default;
   wavl_tree_node_state (wavl_tree_node_state &&) = default;
@@ -427,12 +428,12 @@ public:
     return const_iterator (&const_cast<value_type &> (obj));
   }
 
-  // materialize_iterator : Construct an iterator out of a pointer to an object,
+  // materialize_iterator: construct an iterator from an object pointer,
   // without a reference to the container.
   //
   // USE WITH CAUTION: The caller is responsible for ensuring it is safe to
   // access the container when using this iterator. In particular, static lock
-  // analysis will not detect access without holding the required locks guarding
+  // analysis will not detect access without holding the locks guarding
   // the container.
   static iterator
   materialize_iterator (value_type &obj)
@@ -448,7 +449,7 @@ public:
     return const_iterator (&const_cast<value_type &> (obj));
   }
 
-  // is_empty : True if the tree has at least one element in it, false otherwise.
+  // is_empty: true if the tree has no elements, false otherwise.
   bool
   is_empty () const
   {
@@ -521,7 +522,8 @@ public:
   // pointer passed to the function is *only* consumed when there is no
   // collision and the item is successfully inserted into the collection (in
   // which case, the collection owns the passed pointer).  In the case that
-  // there is a collision, the user's pointer is not consumed and is left as is.
+  // there is a collision, the user's pointer is not consumed and is left
+  // as is.
   //
   bool
   insert_or_find (const ptr_type &ptr, iterator *iter = nullptr)
@@ -753,11 +755,11 @@ public:
             ns.m_parent = nullptr;
             *link_ptr = nullptr;
 
-            // Now that the node has been removed from the tree, inform any observer
-            // that the node has been cleared by calling record_erase, but do not
-            // provide any "invalidated" node iterator which exists up-tree of the
-            // node which was just removed.  The entire tree is being cleared, so
-            // any augmented invariant the tree is maintaining is about to become
+            // Now that the node has been removed from the tree, inform any
+            // observer that it has been cleared by calling record_erase,
+            // but do not provide an "invalidated" node iterator above the
+            // node just removed.  The entire tree is being cleared, so any
+            // augmented invariant the tree maintains is about to become
             // undefined anyway.
             observer::record_erase (ptr_traits::get_raw (leaf), iterator ());
 
@@ -847,7 +849,7 @@ public:
     return size;
   }
 
-  // size : Only allowed when the user has selected an size_order::CONSTANT for this list.
+  // size: only allowed when size_order::CONSTANT is selected for this tree.
   size_t
   size () const
   {
@@ -1890,7 +1892,7 @@ private:
 
   // get_link_ptr_to_node.
   //
-  // Obtain a reference to the pointer which points to node.  The will either be
+  // Obtain a reference to the pointer which points to node.  This is either
   // a reference to the node's parent's left child, right child, or the root
   // node of the tree if the child has no parent.
   raw_ptr_type &
@@ -1997,8 +1999,9 @@ private:
     // x was LR-most.
     LX_DEBUG_ASSERT (!detail::is_sentinel_ptr (y));
 
-    // Record the rotation observation before the links are updated. The children are specified here
-    // as a left rotation. These are transformed by the lr_traits for the right rotation case.
+    // Record the rotation observation before the links are updated.  Children
+    // are specified for a left rotation; lr_traits transforms them for a
+    // right rotation.
     observer::record_rotation (
         iterator (x), iterator (y), iterator (lr_traits::rl_child (x_ns)),
         iterator (z), iterator (lr_traits::lr_child (z_ns)));
@@ -2315,11 +2318,11 @@ private:
         // We know that x is a 3 child, Determine the status of y.  We know
         // that whenever x is a 3-child that y must exist because...
         //
-        // 1) z's rank is at least 2. In the case that x does not exist, x's rank
+        // 1) z's rank is at least 2.  If x does not exist, x's rank
         //    is -1 so z's rank is (-1 + 3) = 2.  If x does exist, z's rank
         //    is even larger.
         // 2) The rank rule for the y,z relationship should currently hold,
-        //    meaning that the rank difference between y and z is either 1 or 2,
+        //    meaning that the rank difference between y and z is 1 or 2,
         //    therefor y's rank is at least 0.
         // 3) Because y has non-negative rank, it must exist.
         LX_DEBUG_ASSERT (detail::valid_sentinel_ptr (y));
@@ -2347,8 +2350,8 @@ private:
               }
             else
               {
-                // If y has even rank parity, it can only be a 2,2 node if it is
-                // a binary node and both of its children have even parity.
+                // If y has even rank parity, it can only be a 2,2 node if
+                // it is binary and both children have even parity.
                 y_is_22_node
                     = detail::valid_sentinel_ptr (y_ns.m_left)
                       && detail::valid_sentinel_ptr (y_ns.m_right)
@@ -2425,7 +2428,8 @@ private:
 
   // balance_post_erase_do_rotations<lr_traits>
   //
-  // Refer to the notes at the end of balance_post_erase_fix_lr3_child<lr_traits>
+  // Refer to the notes at the end of
+  // balance_post_erase_fix_lr3_child<lr_traits>
   // for a description of the current situation.  In addition to the
   // assertions there, we also now know that x is the LR-Child of z (and
   // therefor y is the RL-child of z) (note; x is only indirectly involved
@@ -2524,7 +2528,7 @@ private:
 //
 // For an easy way to allow instances of your class to live in multiple
 // intrusive containers at once, simply derive from
-// containable_base_classes<YourContainables<ptr_type, tag_type>...> and then
+// containable_base_classes with the matching tagged containable mix-ins, then
 // use this template instead of wavl_tree<> as the container, passing the same
 // tag type you used earlier as the third parameter.
 //

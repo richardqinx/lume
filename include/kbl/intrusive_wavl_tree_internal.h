@@ -38,8 +38,8 @@ class wavl_tree_checker;
 //
 // Observers are used by the test framework to record the number of insert,
 // erase, rank-promote, rank-demote and rotation operations performed during
-// usage.  The default_wavl_tree_observer does nothing and should fall out of the
-// code during template expansion.
+// usage.  The default_wavl_tree_observer does nothing, so its hooks should
+// disappear from the generated code during template expansion.
 //
 // Observers may also be used to maintain additional application-specific per-
 // node invariants. For example, maintaining subtree min/max values is useful
@@ -115,14 +115,14 @@ struct default_wavl_tree_observer
   //
   // The following diagrams the relationship of the nodes in a left rotation:
   //
-  //             pivot                          parent                             |
-  //            /     \                         /    \                             |
-  //        parent  rl_child  <-----------  sibling  pivot                         |
-  //        /    \                                   /   \                         |
-  //   sibling  lr_child                       lr_child  rl_child                  |
+  //             pivot                          parent                   |
+  //            /     \                         /    \                   |
+  //        parent  rl_child  <-----------  sibling  pivot               |
+  //        /    \                                   /   \               |
+  //   sibling  lr_child                       lr_child  rl_child        |
   //
   // In a right rotation, all of the relationships are reflected. However, the
-  // left() and right() iterator methods of each node return unreflected values.
+  // left () and right () still return the unreflected values for each node.
   //
   template <typename Iter>
   static void
@@ -137,24 +137,24 @@ struct default_wavl_tree_observer
   // The following diagrams the relationship of the erased and invalidated
   // nodes:
   //
-  //        root                                                                   |
-  //       /    \                                                                  |
-  //      A      B    <---- Invalidated starting here on up to the root            |
-  //     / \    / \                                                                |
-  //    C   D  E   F  <---- Erased node                                            |
+  //        root                                                              |
+  //       /    \                                                             |
+  //      A      B    <---- Invalidated starting here on up to the root       |
+  //     / \    / \                                                           |
+  //    C   D  E   F  <---- Erased node                                       |
   //
   // When the node to be erased has two children, it is first swapped with the
   // leftmost child of the righthand subtree. In this case the invalidated node
   // is the parent of the original leftmost child of the righthand subtree, as
   // this is the deepest node to change after erasure.
   //
-  //        root                       root                                        |
-  //       /    \                     /    \                                       |
-  //      A      B                   A      B                                      |
-  //     / \    / \                 / \    / \                                     |
-  //    C   D  E   F  <--+         C   D  E   H    <---- Invalidated starting here |
-  //              / \    | swap              / \                                   |
-  //             G   H <-+                  G   F  <---- Erased node               |
+  //        root                       root                                   |
+  //       /    \                     /    \                                  |
+  //      A      B                   A      B                                 |
+  //     / \    / \                 / \    / \                                |
+  //    C   D  E   F  <--+         C   D  E   H  <---- Invalidated from here  |
+  //              / \    | swap              / \                              |
+  //             G   H <-+                  G   F  <---- Erased node          |
   //
   template <typename T, typename Iter>
   static void
@@ -199,14 +199,14 @@ struct default_wavl_tree_observer
 using default_wavl_tree_rank_type = bool;
 
 // Prototypes for the WAVL tree node state.  By default, we just use a bool to
-// record the rank parity of a node.  During testing, however, we actually use a
+// record the rank parity of a node.  During testing, however, we use a
 // specialized version of the node state in which the rank is stored as an
 // int32_t so that extra sanity checks can be made during balance testing.
 //
 // Note: All of the data members are stored in the node state base, as are the
-// helper methods is_valid and in_container.  Only the rank manipulation methods
+// helper methods is_valid and in_container.  Only rank manipulation methods
 // are in the derived wavl_tree_node_state class.  This is to ensure that the
-// wavl_tree_node_state<> struct is a "standard layout type" which allows objects
+// wavl_tree_node_state<> struct is a "standard layout type" allowing objects
 // which include a wavl_tree_node_state<> to be standard layout types, provided
 // that they follow all of the other rules as well.
 //
